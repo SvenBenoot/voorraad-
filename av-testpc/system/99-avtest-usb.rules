@@ -1,0 +1,3 @@
+# USB-sticks automatisch alleen-lezen aankoppelen onder /media/usb-<naam>, zodat het dashboard er video's en muziek op vindt.
+ACTION=="add", SUBSYSTEMS=="usb", SUBSYSTEM=="block", ENV{ID_FS_USAGE}=="filesystem", RUN{program}+="/usr/bin/systemd-mount --no-block --automount=yes --collect -o ro $devnode /media/usb-%k"
+ACTION=="remove", SUBSYSTEMS=="usb", SUBSYSTEM=="block", RUN{program}+="/usr/bin/systemd-umount /media/usb-%k"

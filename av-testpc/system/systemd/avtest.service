@@ -1,0 +1,16 @@
+[Unit]
+Description=AV Testpc (dashboard, beeld, audio, netwerk)
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/avtest/backend
+ExecStart=/opt/avtest/venv/bin/python -m avtest --port 80
+Restart=always
+RestartSec=2
+RuntimeDirectory=avtest
+Environment=PYTHONUNBUFFERED=1
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
