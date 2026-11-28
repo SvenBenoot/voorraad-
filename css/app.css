@@ -1190,3 +1190,25 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
   text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 3px; }
 .dev-row.flash, .tbl tr.flash td { animation: flash 2.4s ease-out; }
 @keyframes flash { 0%, 35% { background: color-mix(in srgb, var(--accent) 28%, transparent); } 100% { background: transparent; } }
+
+/* overzicht van een regel (enkel lezen) */
+.dialog.view-dialog { max-width: 640px; }
+.view-head { display: flex; align-items: center; gap: 14px; }
+.view-ic { min-width: 56px; height: 56px; padding: 0 10px; border-radius: 16px; background: #14272F; color: #5fd3c0; display: flex; align-items: center; justify-content: center;
+  flex: none; font-size: 20px; font-weight: 700; }
+.view-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.view-title { font-size: 21px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.view-grid { display: flex; flex-direction: column; gap: 16px; }
+.view-sec { display: flex; flex-direction: column; }
+.view-sec .fgroup-title { margin-bottom: 2px; }
+.vrow { display: flex; align-items: center; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); min-width: 0; }
+.view-sec .fgroup-title + .vrow, .view-sec > .vrow:first-child { border-top: 0; }
+.vrow-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.vrow-l { font-size: 12.5px; color: var(--sub); }
+.vrow-v { font-size: 17px; overflow-wrap: anywhere; }
+.vrow-v.mono { font-size: 16px; }
+.vrow-n { font-size: 12.5px; color: var(--faint); }
+.vrow .icon-btn { flex: none; }
+@media (min-width: 700px) {
+  .view-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; row-gap: 16px; align-items: start; }
+}
