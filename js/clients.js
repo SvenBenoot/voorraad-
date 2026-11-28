@@ -33,6 +33,7 @@ export const MAX_PORTS = 96;
 // allemaal deze lijst, zodat een veld nooit op de ene plaats wel en op de andere niet meegaat.
 // unique = mag per klant maar één keer voorkomen (bewaren lukt niet); warn = dubbel mag, maar je krijgt een melding.
 // scan = knop om een streepjescode of QR-code te scannen. suggest = eerder gebruikte waarden als keuze.
+// fmt = vaste vorm: tijdens het typen bijgewerkt en gecontroleerd (zie FORMATS): ip, cidr, mac, patch, prefix.
 export const KINDS = {
   device: {
     label: 'Toestel', many: 'Toestellen', one: 'toestel', some: 'toestellen', icon: 'devices',
@@ -48,9 +49,9 @@ export const KINDS = {
         { key: 'serial', label: 'Serienummer', mono: true, unique: true, scan: true, wide: true },
       ] },
       { title: 'Netwerk', fields: [
-        { key: 'ip', label: 'IP-adres', hint: 'bv. 192.168.1.20', mono: true, warn: true },
-        { key: 'patch', label: 'Patchpunt', hint: 'bv. A12', mono: true, unique: true },
-        { key: 'mac', label: 'MAC-adres', mono: true, warn: true, scan: true, wide: true },
+        { key: 'ip', label: 'IP-adres', hint: 'bv. 192.168.1.20', mono: true, warn: true, fmt: 'ip' },
+        { key: 'patch', label: 'Patchpunt', hint: 'bv. A12', mono: true, unique: true, fmt: 'patch' },
+        { key: 'mac', label: 'MAC-adres', hint: 'AA:BB:CC:DD:EE:FF', mono: true, warn: true, scan: true, wide: true, fmt: 'mac' },
         { key: 'switch', label: 'Switch', suggest: true },
         { key: 'port', label: 'Poort', hint: 'bv. 12', mono: true },
         { key: 'switchLoc', label: 'Switchlocatie', hint: 'bv. Rack serverlokaal', suggest: true, wide: true },
@@ -68,9 +69,9 @@ export const KINDS = {
     groups: [{ title: 'VLAN', fields: [
       { key: 'name', label: 'Doel', hint: 'bv. Audio', suggest: true },
       { key: 'vlanId', label: 'VLAN ID', hint: 'bv. 20', mono: true, warn: true, inputmode: 'numeric' },
-      { key: 'ipRange', label: 'IP-range', hint: 'bv. 192.168.20.0/24', mono: true, wide: true },
-      { key: 'subnet', label: 'Subnet', hint: 'bv. 255.255.255.0', mono: true },
-      { key: 'gateway', label: 'Gateway', hint: 'bv. 192.168.20.1', mono: true },
+      { key: 'ipRange', label: 'IP-range', hint: 'bv. 192.168.20.0/24', mono: true, wide: true, fmt: 'cidr' },
+      { key: 'subnet', label: 'Subnet', hint: 'bv. 255.255.255.0', mono: true, fmt: 'ip' },
+      { key: 'gateway', label: 'Gateway', hint: 'bv. 192.168.20.1', mono: true, fmt: 'ip' },
       { key: 'dhcp', label: 'DHCP-range', hint: 'bv. .100 – .200', mono: true, wide: true },
       { key: 'ssid', label: 'SSID', wide: true },
       { key: 'note', label: 'Opmerkingen', multiline: true, wide: true },
@@ -93,8 +94,9 @@ export const KINDS = {
   panel: {
     label: 'Patchlat', many: 'Patchlijst', one: 'patchlat', some: 'patchlatten', icon: 'settings_ethernet',
     groups: [{ title: 'Patchlat', fields: [
-      { key: 'name', label: 'Naam', hint: 'bv. Patchlat A', unique: true },
-      { key: 'location', label: 'Locatie', hint: 'bv. Rack serverlokaal', suggest: true },
+      { key: 'prefix', label: 'Prefix', hint: 'bv. A', mono: true, unique: true, fmt: 'prefix' },
+      { key: 'name', label: 'Naam', hint: 'bv. Rack 1', unique: true },
+      { key: 'location', label: 'Locatie', hint: 'bv. Rack serverlokaal', suggest: true, wide: true },
     ] }],
     extra: ['size', 'ports'],
   },
@@ -122,7 +124,7 @@ export const CLIENT_GROUPS = [
   ] },
   { title: 'Internet', fields: [
     { key: 'isp', label: 'Provider', suggest: 'isp' },
-    { key: 'wanIp', label: 'Publiek IP', mono: true },
+    { key: 'wanIp', label: 'Publiek IP', mono: true, fmt: 'ip' },
   ] },
 ];
 const CLIENT_TEXT = [...CLIENT_GROUPS.flatMap((g) => g.fields.map((f) => f.key)), 'note'];
@@ -161,6 +163,9 @@ export function normRow(x) {
     r.notOurs = !!x.notOurs;
   }
   if (kind === 'panel') {
+    // Prefix: de letter(s) voor elk poortnummer (A → A1, A2…). Patchlatten van vóór 1.29 hadden er geen: dan uit de naam
+    // als die enkel een letter is ("A" of "Patchlat A").
+    r.prefix = tidyPrefix(x.prefix) || (/^(?:patch\s*lat|patchpaneel|lat)?\s*([a-z]{1,3})$/i.exec(r.name.trim())?.[1] ?? '').toUpperCase();
     r.size = portCount(x.size);
     const ports = Array.isArray(x.ports) ? x.ports : [];
     r.ports = Array.from({ length: r.size }, (_, i) => ({ desc: str(ports[i]?.desc), device: str(ports[i]?.device) }));
@@ -181,7 +186,7 @@ export const rowsOf = (d, clientId, kind) => d.clientRows.filter((r) => r.client
 export const uniqKey = (v) => str(v).replace(/\s+/g, '').toUpperCase();
 /** MAC-adres zonder scheidingstekens, om dubbels te vinden (aa:bb… = AA-BB… = AABB…). */
 const macKey = (v) => str(v).replace(/[^0-9a-f]/gi, '').toUpperCase();
-const keyOf = (field, v) => (field === 'mac' ? macKey(v) : field === 'freq' ? freqKey(v) : uniqKey(v));
+const keyOf = (field, v) => (field === 'mac' ? macKey(v) : field === 'freq' ? freqKey(v) : field === 'patch' ? patchKey(v) : uniqKey(v));
 /** Frequentie als getal in kHz ("518,250" = "518.25" = 518250). */
 function freqKey(v) {
   const n = parseFloat(str(v).replace(',', '.'));
@@ -191,7 +196,7 @@ function freqKey(v) {
 /** Leesbare naam van een regel, bv. "Samsung QM55C · Scherm links" of "VLAN 20 · Audio". */
 export function rowName(r) {
   if (r.kind === 'vlan') return [r.vlanId && 'VLAN ' + r.vlanId, r.name].filter(Boolean).join(' · ') || 'VLAN';
-  if (r.kind === 'panel') return r.name || 'Patchlat';
+  if (r.kind === 'panel') return panelName(r);
   const what = [r.brand, r.model].filter((t) => t.trim()).join(' ');
   if (r.kind === 'freq') return [what, r.room].filter(Boolean).join(' · ') || 'Frequentie';
   return [what, r.zone].filter(Boolean).join(' · ') || r.room || 'Toestel';
@@ -221,6 +226,99 @@ export function duplicates(rows, kind) {
     out[f.key] = new Set([...seen.values()].filter((ids) => ids.length > 1).flat());
   }
   return out;
+}
+
+// ---- vaste vormen: IP-adres, IP-range, MAC-adres, patchpunt, prefix
+
+/** Geldig IPv4-adres: vier getallen van 0 tot 255, gescheiden door punten. */
+export function isIp(v) {
+  const p = str(v).split('.');
+  return p.length === 4 && p.every((x) => /^\d{1,3}$/.test(x) && +x <= 255);
+}
+/** IP-range als 192.168.20.0/24 (of enkel een IP-adres). */
+export function isCidr(v) {
+  const [ip, bits, ...rest] = str(v).split('/');
+  return !rest.length && isIp(ip) && (bits === undefined || (/^\d{1,2}$/.test(bits) && +bits <= 32));
+}
+/** Valt [ip] in de range [cidr]? (zonder /… telt enkel hetzelfde adres) */
+export function inRange(ip, cidr) {
+  if (!isIp(ip) || !isCidr(cidr)) return false;
+  const [net, bits = '32'] = cidr.split('/');
+  const block = 2 ** (32 - +bits);
+  return Math.floor(ipNum(ip) / block) === Math.floor(ipNum(net) / block);
+}
+
+/** Prefix van een patchlat: 1 tot 3 letters, in hoofdletters. */
+export const tidyPrefix = (v) => str(v).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+/** Patchpunt ontleden: "A12", "a 12", "A-012" → { prefix: 'A', n: 12 }; anders null. */
+export function parsePatch(v) {
+  const m = /^([A-Z]{1,3})\s*[-.:]?\s*0*(\d{1,3})$/.exec(str(v).trim().toUpperCase());
+  return m && +m[2] >= 1 ? { prefix: m[1], n: +m[2] } : null;
+}
+/** Vaste schrijfwijze van een patchpunt (A012 → A12); geen geldig patchpunt = zoals getypt, in hoofdletters. */
+export function patchKey(v) {
+  const p = parsePatch(v);
+  return p ? p.prefix + p.n : uniqKey(v);
+}
+/** Label van poort [i] (vanaf 0) van patchlat [p]: "A12". */
+export const portLabel = (p, i) => (p.prefix || '') + (i + 1);
+/** Naam van een patchlat: "Patchlat A" of de eigen naam. */
+export const panelName = (p) => p.name || (p.prefix ? 'Patchlat ' + p.prefix : 'Patchlat');
+
+/**
+ * Toestellen per patchpunt, voor de patchlatten: Map "A12" → toestel. Enkel geldige patchpunten; bij een dubbel
+ * telt het eerste toestel.
+ */
+export function patchMap(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    if (r.kind !== 'device' || r.deletedAt || !r.patch) continue;
+    const k = patchKey(r.patch);
+    if (parsePatch(k) && !out.has(k)) out.set(k, r);
+  }
+  return out;
+}
+/** Is poort [i] van [p] in gebruik (omschrijving, vrije tekst of een gekoppeld toestel)? */
+export const portUsed = (p, i, links) => !!(p.ports[i].desc || p.ports[i].device || (p.prefix && links.has(portLabel(p, i))));
+
+/**
+ * Invoer bijwerken tijdens het typen. clean: ruwe tekst → nette tekst. keep: tekens die tellen (om de cursor op
+ * dezelfde plaats te houden). check: foutmelding voor een ingevulde waarde, of ''.
+ */
+export const FORMATS = {
+  ip: {
+    clean: (t) => t.replace(/,/g, '.').replace(/[^\d.]/g, '').replace(/\.{2,}/g, '.').slice(0, 15),
+    keep: /[\d.,]/, inputmode: 'decimal',
+    check: (v) => (isIp(v) ? '' : 'Geen geldig IP-adres (bv. 192.168.1.20).'),
+  },
+  cidr: {
+    clean: (t) => {
+      const [ip, ...bits] = t.replace(/,/g, '.').replace(/[^\d./]/g, '').replace(/\.{2,}/g, '.').split('/');
+      return (bits.length ? ip + '/' + bits.join('').replace(/\D/g, '').slice(0, 2) : ip).slice(0, 18);
+    },
+    keep: /[\d.,/]/,
+    check: (v) => (isCidr(v) ? '' : 'Geen geldige IP-range (bv. 192.168.20.0/24).'),
+  },
+  mac: {
+    clean: (t) => (t.toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 12).match(/.{1,2}/g) ?? []).join(':'),
+    keep: /[0-9a-f]/i,
+    check: (v) => (macKey(v).length === 12 && /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/.test(v) ? '' : 'Een MAC-adres heeft 12 tekens (AA:BB:CC:DD:EE:FF).'),
+  },
+  patch: {
+    // Eerst de letter(s) van de patchlat, dan het nummer: "a12" → "A12".
+    clean: (t) => { const m = /^([A-Z]{0,3})(\d{0,3})/.exec(t.toUpperCase().replace(/[^A-Z0-9]/g, '')); return m[1] + m[2]; },
+    keep: /[a-z0-9]/i,
+    check: () => '',
+  },
+  prefix: { clean: tidyPrefix, keep: /[a-z]/i, check: () => '' },
+};
+
+/** MAC-adres uit een gescande code halen (ook als er andere tekst rond staat); null als er geen in zit. */
+export function macFrom(code) {
+  const t = str(code).toUpperCase();
+  const m = /(?:^|[^0-9A-F])([0-9A-F]{2}(?:[:\-. ]?[0-9A-F]{2}){5})(?![0-9A-F])/.exec(t);
+  if (m) return FORMATS.mac.clean(m[1]);
+  return macKey(t).length === 12 && /^[0-9A-F:\-. ]+$/.test(t.trim()) ? FORMATS.mac.clean(t) : null;
 }
 
 /** MAC-adres netjes schrijven (AA:BB:CC:DD:EE:FF) als het er een is; anders zoals getypt. */
@@ -266,7 +364,7 @@ export const words = (q) => fold(q.trim()).split(/\s+/).filter(Boolean);
 export function rowText(r) {
   const parts = fieldsOf(r.kind).map((f) => r[f.key]);
   if (r.kind === 'device') parts.push(r.system, issueOf(r.issue)?.label ?? '', r.mac.replace(/[^0-9a-f]/gi, ''));
-  if (r.kind === 'panel') for (const p of r.ports) parts.push(p.desc, p.device);
+  if (r.kind === 'panel') r.ports.forEach((p, i) => parts.push(portLabel(r, i), p.desc, p.device));
   return parts.join(' ');
 }
 export const clientText = (c) => CLIENT_TEXT.map((k) => c[k]).join(' ');
@@ -278,7 +376,7 @@ export function hitLabel(ws, r) {
   for (const f of fieldsOf(r.kind)) if (has(r[f.key]) || (f.key === 'mac' && has(macKey(r.mac)))) return `${f.label}: ${r[f.key]}`;
   if (r.kind === 'panel') {
     const i = r.ports.findIndex((p) => has(p.desc) || has(p.device));
-    if (i >= 0) return `${r.name || 'Patchlat'} ${i + 1}: ${[r.ports[i].desc, r.ports[i].device].filter(Boolean).join(' · ')}`;
+    if (i >= 0) return `${portLabel(r, i)}: ${[r.ports[i].desc, r.ports[i].device].filter(Boolean).join(' · ')}`;
   }
   return rowName(r);
 }

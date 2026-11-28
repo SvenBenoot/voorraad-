@@ -719,15 +719,27 @@ export const store = {
     return x;
   },
 
-  editRow(id, patch) {
+  editRow(id, patch) { return this.editRows([[id, patch]]); },
+
+  /** Meerdere regels tegelijk wijzigen: [[id, wijzigingen], …] (bv. een patchlat en de toestellen die eraan hangen). */
+  editRows(changes) {
     return this.update((d) => {
-      const old = d.clientRows.find((x) => x.id === id);
-      if (!old) return null;
       const now = Date.now();
-      const next = normRow({ ...old, ...patch, id: old.id, kind: old.kind, clientId: old.clientId, updatedAt: now });
-      if (JSON.stringify({ ...old, updatedAt: 0 }) === JSON.stringify({ ...next, updatedAt: 0 })) return null;
-      d.clientRows = d.clientRows.map((x) => (x.id === id ? next : x));
-      d.clients = d.clients.map((c) => (c.id === old.clientId ? { ...c, updatedAt: now } : c));
+      const byId = new Map();
+      for (const [id, patch] of changes) {
+        const old = byId.get(id) ?? d.clientRows.find((x) => x.id === id);
+        if (!old) continue;
+        byId.set(id, normRow({ ...old, ...patch, id: old.id, kind: old.kind, clientId: old.clientId, updatedAt: now }));
+      }
+      const touched = new Set();
+      d.clientRows = d.clientRows.map((x) => {
+        const next = byId.get(x.id);
+        if (!next || JSON.stringify({ ...x, updatedAt: 0 }) === JSON.stringify({ ...next, updatedAt: 0 })) return x;
+        touched.add(x.clientId);
+        return next;
+      });
+      if (!touched.size) return null;
+      d.clients = d.clients.map((c) => (touched.has(c.id) ? { ...c, updatedAt: now } : c));
       return d;
     });
   },
