@@ -46,10 +46,24 @@ function setStatus(patch) {
 }
 addEventListener('online', () => {
   setStatus({ online: true });
-  // Opstarten lukte niet (geen internet of een tijdelijke fout): nu opnieuw proberen.
-  if (status.state === 'error' && prefs.value.cloudUser && !unsubscribe.length) cloud.start();
+  retry();
 });
 addEventListener('offline', () => setStatus({ online: false }));
+// Terug in de app (sinds 1.32): liep er iets mis, dan opnieuw proberen in plaats van te wachten tot je de app herstart.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retry(); });
+
+// Opstarten lukte niet (geen internet of een tijdelijke fout), of een luisteraar viel uit (Firestore probeert dan
+// zelf niet opnieuw): opnieuw verbinden. Hoogstens om de 30 seconden, zodat een blijvende fout geen reads opslorpt.
+let lastRetry = 0;
+function retry() {
+  if (status.state !== 'error' || !prefs.value.cloudUser || !navigator.onLine) return;
+  if (Date.now() - lastRetry < 30000) return;
+  lastRetry = Date.now();
+  // Luisteraars draaien al (enkel een ervan faalde): die opnieuw starten. Versturen liep gewoon door.
+  // Lukte een verzending niet (cloudDirty), dan via start: eerst alles gelijkzetten.
+  if (unsubscribe.length && fb?.auth.currentUser && !prefs.value.cloudDirty) listen();
+  else cloud.start();
+}
 
 // ---- Firebase pas laden als het nodig is (de bibliotheek is groot)
 

@@ -5,7 +5,7 @@ import { Icon } from '../icons.js';
 import { prefs, collator, categoryOf, needsRestock, fold, SORT_MODES } from '../store.js';
 import { trashItem,
   useData, usePrefs, BrandBar, IconButton, Footer, Button, SearchField, FilterChip, StatusBanner, EmptyState,
-  ItemCard, SwipeRow, ConfirmDialog, SectionHeader, plural, Dialog, DialogButtons,
+  ItemCard, SwipeRow, ConfirmDialog, SectionHeader, plural, Dialog, DialogButtons, useDesktop,
 } from '../ui.js';
 import { go, toStart } from '../router.js';
 import { SyncButton, SyncDialog } from '../cloud-card.js';
@@ -22,6 +22,7 @@ function useKept(key) {
 export function HomeScreen() {
   const data = useData();
   const p = usePrefs();
+  const desktop = useDesktop(); // pc: Aanvullen en Verbruik staan in de zijbalk
   const [query, setQuery] = useKept('query');
   const [filter, setFilter] = useKept('filter');
   const [sortMenu, setSortMenu] = useState(false);
@@ -80,11 +81,21 @@ export function HomeScreen() {
       <${IconButton} icon="grid_view" label="Start" onClick=${toStart} />
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
       <${IconButton} icon="i_add" label="Artikel toevoegen" size=${28} onClick=${() => go('/nieuw')} />
-      <${IconButton} icon="i_checklist" label="Aanvullen" onClick=${() => go('/aanvullen')} />
-      <${IconButton} icon="i_history" label="Verbruik per dag" onClick=${() => go('/verbruik')} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
     <//>
     <main class="content">
+      ${!desktop && data.items.length > 0 && html`<div class="quick-row">
+        <button type="button" class="quick" onClick=${() => go('/aanvullen')}>
+          <${Icon} name="i_checklist" size=${22} />
+          <span class="quick-body"><b>Aanvullen</b><span class=${restockCount ? 'tone-text-orange' : 'faint'}>
+            ${restockCount ? plural(restockCount, 'artikel', 'artikels') + ' bijvullen' : 'Alles op voorraad'}</span></span>
+        </button>
+        <button type="button" class="quick" onClick=${() => go('/verbruik')}>
+          <${Icon} name="i_history" size=${22} />
+          <span class="quick-body"><b>Verbruik</b><span class="faint">Per dag</span></span>
+        </button>
+      </div>`}
+
       ${data.items.length > 0 && html`
         <${SearchField} value=${query} onInput=${setQuery} hint="Zoeken op naam, merk, plaats of code" />
         <div class="chip-row">
@@ -114,7 +125,7 @@ export function HomeScreen() {
           </div>
         </div>`}
 
-      ${restockCount > 0 && activeFilter !== 'restock' && html`<${StatusBanner} tone="orange" icon="i_warning"
+      ${desktop && restockCount > 0 && activeFilter !== 'restock' && html`<${StatusBanner} tone="orange" icon="i_warning"
         title=${restockCount === 1 ? '1 artikel bijvullen' : `${restockCount} artikels bijvullen`}
         text="Onder de minimumvoorraad. Tik om aan te vullen."
         onClick=${() => go('/aanvullen')} />`}

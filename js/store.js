@@ -127,7 +127,8 @@ export function normalize(raw) {
     brands: (raw?.brands ?? []).map((b) => String(b).trim()).filter(Boolean),
     // Merken uit de productlijst die je weghaalde; die verschijnen niet meer in de merkenlijst.
     hiddenBrands: (raw?.hiddenBrands ?? []).map((b) => String(b).trim()).filter(Boolean),
-    pickList: (raw?.pickList ?? []).map((p) => ({ itemId: p.itemId, amount: Math.max(1, p.amount | 0), done: !!p.done })),
+    // auto = door de app op de lijst gezet met het tekort als aantal (sinds 1.32); volgt het tekort tot je het aantal zelf wijzigt.
+    pickList: (raw?.pickList ?? []).map((p) => ({ itemId: p.itemId, amount: Math.max(1, p.amount | 0), done: !!p.done, ...(p.auto ? { auto: true } : {}) })),
     // Projecten en hun notities (sinds 1.20). Verwijderde houden een deletedAt (30 dagen), zodat andere toestellen dat ook zien.
     projects: (raw?.projects ?? []).filter((x) => x?.id != null).map(normProject),
     notes: (raw?.notes ?? []).filter((x) => x?.id != null && x.projectId != null).map(normNote),
@@ -811,14 +812,28 @@ export const store = {
 
   // ---- magazijnlijst
 
-  /** Zet alles wat onder het minimum zit op de lijst (met het tekort als aantal), als het er nog niet op staat. */
+  /**
+   * Zet alles wat onder het minimum zit op de lijst (met het tekort als aantal), als het er nog niet op staat.
+   * Regels die de app zelf zette (auto) en nog niet afgevinkt zijn, volgen het tekort: intussen deels bijgevuld = minder
+   * meenemen, helemaal bijgevuld = van de lijst.
+   */
   syncPickList() {
     return this.update((d) => {
-      const ids = new Set(d.items.map((i) => i.id));
-      const kept = d.pickList.filter((p) => ids.has(p.itemId));
+      const byId = new Map(d.items.map((i) => [i.id, i]));
+      let changed = false;
+      const kept = [];
+      for (const p of d.pickList) {
+        const it = byId.get(p.itemId);
+        if (!it) { changed = true; continue; }
+        if (p.auto && !p.done) {
+          if (!needsRestock(it)) { changed = true; continue; }
+          if (p.amount !== shortage(it)) { kept.push({ ...p, amount: shortage(it) }); changed = true; continue; }
+        }
+        kept.push(p);
+      }
       const onList = new Set(kept.map((p) => p.itemId));
-      const added = d.items.filter((i) => needsRestock(i) && !onList.has(i.id)).map((i) => ({ itemId: i.id, amount: shortage(i), done: false }));
-      if (!added.length && kept.length === d.pickList.length) return null;
+      const added = d.items.filter((i) => needsRestock(i) && !onList.has(i.id)).map((i) => ({ itemId: i.id, amount: shortage(i), done: false, auto: true }));
+      if (!added.length && !changed) return null;
       d.pickList = [...kept, ...added];
       return d;
     });
@@ -834,7 +849,8 @@ export const store = {
 
   setPickAmount(itemId, amount) {
     return this.update((d) => {
-      d.pickList = d.pickList.map((p) => (p.itemId === itemId ? { ...p, amount: Math.max(1, amount) } : p));
+      // Zelf gekozen aantal: niet meer automatisch aanpassen.
+      d.pickList = d.pickList.map((p) => (p.itemId === itemId ? { itemId, amount: Math.max(1, amount), done: p.done } : p));
       return d;
     });
   },
