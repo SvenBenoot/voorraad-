@@ -409,7 +409,14 @@ p { margin: 4px 0; }
 .icon-btn.sync-green { color: var(--green-bd); } .icon-btn.sync-orange { color: var(--orange-bd); }
 .icon-btn.sync-red { color: var(--red-bd); } .icon-btn.sync-blue { color: var(--faint); }
 /* Startscherm met sync-icoon: te weinig plaats voor "Voorraad" naast het logo op een gsm */
-@media (max-width: 430px) { .bar-row.many .bar-sep, .bar-row.many .bar-title.sub { display: none; } .bar-row.many .bar-actions { margin-left: auto; } }
+/* Inventaris op de gsm: Aanvullen en Verbruik als knoppen met tekst (niet als losse iconen in de balk) */
+.quick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.quick { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 10px 12px; text-align: left;
+  background: var(--card-fill); border: 1px solid var(--card-edge); border-radius: 12px; color: var(--accent); font: inherit; cursor: pointer; }
+.quick:active { filter: brightness(.97); }
+.quick-body { display: flex; flex-direction: column; min-width: 0; color: var(--text); }
+.quick-body b { font-size: 15px; font-weight: 600; }
+.quick-body span { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .login-head { padding: 24px 16px 8px; }
 .usage-row { display: flex; align-items: center; gap: 10px; }
 

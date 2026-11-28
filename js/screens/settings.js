@@ -161,7 +161,7 @@ export function SettingsScreen() {
 
       <section class="set-block"><${SectionHeader}>Productlijst<//>
       <${Card}>
-        <div class="card-title">Producten uit het CRM</div>
+        <div class="card-title">Producten</div>
         <p class="sub">De lijst waaruit je kiest bij een nieuw artikel.</p>
         <p class="small faint">${!catInfo ? 'Laden…' : `${catInfo.count.toLocaleString('nl-BE')} producten · `
           + (catInfo.own ? `ingelezen op ${fmtDate(catInfo.own.date, false)} uit ${catInfo.own.file}` : 'meegeleverde lijst')}</p>

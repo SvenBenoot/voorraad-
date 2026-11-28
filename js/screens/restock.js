@@ -16,8 +16,8 @@ export function RestockScreen() {
   const [picker, setPicker] = useState(false);
   const [askFinish, setAskFinish] = useState(false);
 
-  // Nieuwe tekorten meteen op de lijst zetten.
-  useEffect(() => { store.syncPickList(); }, []);
+  // Nieuwe tekorten meteen op de lijst zetten, en de aantallen bijwerken als de voorraad intussen wijzigde.
+  useEffect(() => { store.syncPickList(); }, [data.items]);
 
   const catOrder = Object.fromEntries(data.categories.map((c, i) => [c.id, i]));
   const rows = data.pickList
