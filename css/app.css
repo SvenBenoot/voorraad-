@@ -897,3 +897,128 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .sk-bg.on { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
 .sheet-dialog .seg button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .sk-dialog-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+
+/* ---- projecten per klant (1.28): lijst, tabbladen, kaarten van toestellen/VLAN's/frequenties, patchlijst, vensters */
+
+/* lijst met projecten */
+.cl-grid, .row-grid { display: grid; gap: 10px; grid-template-columns: 1fr; }
+.cl-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; }
+.cl-card.is-done .cl-name { color: var(--sub); }
+.cl-top { display: flex; align-items: center; gap: 8px; }
+.cl-name { flex: 1; min-width: 0; }
+.cl-meta { margin-top: 4px; align-items: center; }
+.center-btn { align-self: center; margin: 4px auto 0; }
+
+/* één project: tabbladen met icoon, label en aantal */
+.content.cl-m { gap: 12px; padding-top: 10px; }
+.cl-sub { padding: 0 2px; margin-bottom: -4px; }
+.ctabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; padding: 3px; border-radius: 14px; background: var(--card-fill); border: 1px solid var(--card-edge); }
+.ctabs button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 58px; padding: 7px 1px 6px; border: 0; border-radius: 10px;
+  background: none; color: var(--sub); font: inherit; cursor: pointer; min-width: 0; }
+.ctabs button.on { background: var(--accent-bg); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ctab-icon { position: relative; display: flex; }
+.ctab-n { position: absolute; top: -7px; left: 13px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--tile); color: var(--sub);
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.ctabs button.on .ctab-n { background: var(--accent); color: var(--on-accent); }
+.ctab-l { font-size: 11px; font-weight: 600; line-height: 1.2; letter-spacing: -.15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* overzicht */
+.tile-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.tile { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left;
+  padding: 12px 14px; border-radius: 12px; border: 1px solid var(--card-edge); background: var(--card-fill); color: var(--accent); font: inherit; cursor: pointer; }
+.tile .icon { grid-row: 1 / 3; }
+.tile-n { font-size: 20px; font-weight: 700; color: var(--text); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.tile-l { font-size: 12.5px; color: var(--sub); }
+.tile:active { filter: brightness(.97); }
+.info-card { display: flex; flex-direction: column; gap: 0; padding: 14px 16px; }
+.info-card > .section:first-child { margin: 0 0 4px; font-size: 12.5px; }
+.info-row { display: grid; grid-template-columns: 118px 1fr; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.info-card > .section + .info-row { border-top: 0; }
+.info-label { font-size: 13px; color: var(--sub); }
+.info-value { font-size: 15px; overflow-wrap: anywhere; min-width: 0; }
+.info-value a { color: var(--accent); text-decoration: none; }
+.info-empty { align-items: flex-start; gap: 10px; }
+.net-sum { display: flex; align-items: center; gap: 6px; color: var(--sub); padding: 0 2px; }
+.net-sum .icon { color: var(--accent); }
+
+/* lijst in een tabblad */
+.cl-head { margin-top: 2px; gap: 8px; }
+.sort-pick { display: flex; align-items: center; gap: 6px; }
+.sort-pick select { border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-size: 14px; height: 36px; padding: 0 8px; }
+.row-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; min-width: 0; }
+.row-card.bad { border-color: var(--red-bd); }
+.row-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.row-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.row-card .chips { margin-top: 0; }
+.row-note { margin-top: -2px; }
+.kv { margin: 0; display: grid; grid-template-columns: 1fr; gap: 3px; }
+.kv-row { display: grid; grid-template-columns: 58px 1fr; gap: 8px; align-items: baseline; min-width: 0; }
+.kv dt { font-size: 12px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .3px; }
+.kv dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+.kv dd.mono { font-size: 13.5px; }
+.vlan-id { min-width: 40px; height: 40px; padding: 0 8px; border-radius: 11px; background: #14272F; color: #5fd3c0; display: flex; align-items: center; justify-content: center;
+  font-size: 15px; font-weight: 700; flex: none; }
+.freq-badge { width: 40px; height: 40px; border-radius: 11px; background: #14272F; color: #5fd3c0; display: flex; align-items: center; justify-content: center; flex: none; }
+.freq-badge.warn { color: var(--orange-bd); }
+
+/* patchlijst */
+.panel-card { padding: 0; overflow: hidden; }
+.panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 6px 10px 16px; border-bottom: 1px solid var(--line); }
+.panel-none { padding: 14px 16px; }
+.port-list { display: flex; flex-direction: column; }
+.port-row { display: grid; grid-template-columns: 34px minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px; align-items: center; min-height: 44px; padding: 6px 14px 6px 10px;
+  border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.port-row:first-child { border-top: 0; }
+.port-row:active { background: var(--hover); }
+.port-n { width: 30px; height: 26px; border-radius: 7px; background: var(--tile); color: var(--sub); font-size: 12.5px; font-weight: 700; display: flex;
+  align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
+.port-row:not(.empty) .port-n { background: var(--accent-bg); color: var(--accent); }
+.port-desc { font-size: 14.5px; overflow-wrap: anywhere; }
+.port-dev { font-size: 13px; color: var(--sub); overflow-wrap: anywhere; }
+.port-row.empty .port-desc { color: var(--faint); }
+
+/* vensters: velden in groepen, twee kolommen waar het past */
+.dialog.row-dialog { max-width: 600px; }
+.fgroup { display: flex; flex-direction: column; gap: 12px; }
+.fgroup + .fgroup { padding-top: 14px; border-top: 1px solid var(--line); }
+.fgroup-title { font-size: 12.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--accent); }
+.fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fgrid > .field { min-width: 0; }
+.fgrid > .field.wide { grid-column: 1 / -1; }
+@media (max-width: 359px) { .fgrid { grid-template-columns: 1fr; } }
+.field-in { position: relative; display: flex; }
+.field-in input, .field-in textarea { flex: 1; min-width: 0; }
+.field-in.has-btn input { padding-right: 50px; }
+.field-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; border-radius: 8px; background: none;
+  color: var(--accent); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.field-btn:active { background: var(--accent-bg); }
+.field input.mono-in, input.mono-in { font-family: ui-monospace, Menlo, monospace; font-size: 15.5px; }
+.field textarea.err, .field input.err { border-color: var(--red-bd); box-shadow: 0 0 0 1px var(--red-bd); }
+.chip-wrap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.size-in { width: 72px; height: 34px; border: 1px solid var(--border); border-radius: 17px; background: var(--card); color: var(--text); text-align: center; outline: none; }
+.size-in:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.size-in.err { border-color: var(--red-bd); }
+.fgroup .setting-row { margin-top: 0; }
+.dialog-extra { margin-top: 0; justify-content: space-between; }
+.dialog-extra > .btn { flex: 0 1 auto; }
+.scan-dialog .scanner { flex: none; height: min(320px, 45vh); min-height: 220px; margin: 0 16px 16px; }
+.scan-dialog-head { padding-bottom: 12px; gap: 2px; }
+.port-dialog-head { display: flex; align-items: center; gap: 8px; }
+.port-dialog-head .card-title { flex: 1; min-width: 0; }
+.port-nav { display: flex; align-items: center; gap: 0; margin: -8px -8px -8px 0; }
+.icon-btn.flip .icon { transform: scaleX(-1); }
+.icon-btn.off { opacity: .35; pointer-events: none; }
+
+/* breder scherm: twee kolommen kaarten, tegels op één rij */
+@media (min-width: 700px) {
+  .cl-grid, .row-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile-grid { grid-template-columns: repeat(4, 1fr); }
+  .ctab-l { font-size: 13px; letter-spacing: 0; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .tile:hover, .port-row:hover { background: var(--hover); }
+}
+/* keuzescherm met vier onderdelen */
+.start-desk .module-grid.four { grid-template-columns: repeat(2, 1fr); }
+.side-switch.four { grid-template-columns: repeat(2, 1fr); }
+@media (max-width: 340px) { .ctab-l { font-size: 10px; letter-spacing: -.2px; } }

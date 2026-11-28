@@ -1,4 +1,4 @@
-// ---- Projecten: bouwstenen
+// ---- Taken: bouwstenen (een lijst heet in de code nog 'project')
 // Kaart van een project, regel van een taak of notitie (met slepen om te ordenen) en de vensters om te wijzigen.
 // Zelfde stijl als de inventaris: kaarten, pillen, het merkverloop en de knoppen uit ui.js.
 import { html, useEffect, useRef, useState } from '../lib/preact-htm.js';
@@ -342,7 +342,7 @@ export function NoteDialog({ note, projectId: forProject, kind = 'task', onDismi
       const patch = { ...fields, projectId };
       if (task !== note.task) { patch.order = noteOrder(task); patch.done = false; }
       await store.editNote(note.id, patch);
-      if (projectId !== note.projectId) toast('Verplaatst naar ' + (store.project(projectId)?.name ?? 'ander project'));
+      if (projectId !== note.projectId) toast('Verplaatst naar ' + (store.project(projectId)?.name ?? 'andere lijst'));
     } else {
       await store.addNote(projectId, fields);
     }
@@ -362,7 +362,7 @@ export function NoteDialog({ note, projectId: forProject, kind = 'task', onDismi
       ${task && html`<${DuePicker} due=${due} onPick=${setDue} />`}
       <div class="setting-row"><div><b>Belangrijk</b></div><${Switch} checked=${important} onChange=${setImportant} label="Belangrijk" /></div>
       ${others.length > 1 && html`<label class="field">
-        <span class="field-label">Project</span>
+        <span class="field-label">Lijst</span>
         <select value=${projectId} onChange=${(e) => setProjectId(e.currentTarget.value)}>
           ${others.map((p) => html`<option key=${p.id} value=${p.id}>${p.name}</option>`)}
         </select>
@@ -420,22 +420,22 @@ export function ProjectDialog({ project, onDismiss, onCreated, onDeleted }) {
 
   if (askDelete) {
     return html`<${ConfirmDialog} kind="danger" icon="i_delete" title=${project.name + ' verwijderen?'}
-      text="Met alle notities. Je vindt het 30 dagen terug in Instellingen, bij Prullenmand."
+      text="Met alle notities. Je vindt ze 30 dagen terug in Instellingen, bij Prullenmand."
       confirmLabel="Verwijderen" onDismiss=${() => setAskDelete(false)}
       onConfirm=${async () => {
         const id = project.id;
         onDismiss();
         await store.deleteProject(id);
         onDeleted?.();
-        toast('Project verwijderd', { label: 'Ongedaan maken', onClick: () => store.restoreProject(id) });
+        toast('Lijst verwijderd', { label: 'Ongedaan maken', onClick: () => store.restoreProject(id) });
       }} />`;
   }
 
   return html`<${Dialog} onDismiss=${onDismiss} cls="project-dialog">
     <div class="dialog-body">
-      <div class="card-title">${project ? 'Project wijzigen' : 'Nieuw project'}</div>
+      <div class="card-title">${project ? 'Lijst wijzigen' : 'Nieuwe lijst'}</div>
       <${TextField} label="Naam" value=${name} onInput=${setName} hint="bv. Vergaderzaal 2de verdiep" autoFocus=${!touch()}
-        error=${tried && empty ? 'Geef het project een naam.' : ''} />
+        error=${tried && empty ? 'Geef de lijst een naam.' : ''} />
       <${TextField} label="Omschrijving" value=${note} onInput=${setNote} hint="Optioneel: klant, adres, contact…" multiline />
       <div class="field">
         <span class="field-label">Kleur</span>
@@ -443,7 +443,7 @@ export function ProjectDialog({ project, onDismiss, onCreated, onDeleted }) {
       </div>
       ${project && html`<div class="setting-row"><div><b>Afgerond</b><div class="small faint">Verdwijnt uit Actief</div></div>
         <${Switch} checked=${done} onChange=${setDone} label="Afgerond" /></div>
-        <${Button} kind="ghost" icon="i_delete" cls="danger-text align-start" onClick=${() => setAskDelete(true)}>Project verwijderen…<//>`}
+        <${Button} kind="ghost" icon="i_delete" cls="danger-text align-start" onClick=${() => setAskDelete(true)}>Lijst verwijderen…<//>`}
     </div>
     <${DialogButtons}>
       <${Button} onClick=${onDismiss}>Annuleren<//>

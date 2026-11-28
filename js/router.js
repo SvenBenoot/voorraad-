@@ -15,7 +15,7 @@ export const scrollFor = (path) => (wentBack ? scrolls.get(path) ?? 0 : 0);
 
 window.addEventListener('popstate', () => { wentBack = true; for (const fn of listeners) fn(current()); });
 
-// base = het eerste scherm in de geschiedenis is het keuzescherm (Inventaris, Projecten of Afmetingen). Dat blijft dan
+// base = het eerste scherm in de geschiedenis is het keuzescherm (Inventaris, Taken, Projecten of Afmetingen). Dat blijft dan
 // onder alles liggen: Terug vanaf het begin van een onderdeel brengt je daar.
 const stateFor = (depth) => ({ depth, ...(history.state?.base ? { base: true } : {}) });
 
@@ -30,12 +30,12 @@ export function go(path, { replace = false } = {}) {
 
 /**
  * Bij het openen van de app (zonder adres): eerst het keuzescherm. Kies je in Instellingen meteen Inventaris of
- * Projecten ([target]), dan opent dat, met het keuzescherm eronder (Terug brengt je daar).
+ * een onderdeel ([target]), dan opent dat, met het keuzescherm eronder (Terug brengt je daar).
  */
 export function startAtChooser(target = '/start') {
   if (location.hash && location.hash !== '#') return;
   history.replaceState({ depth: 0, base: true }, '', '#/start');
-  if (target === '/' || target === '/projecten' || target === '/afmetingen') history.pushState({ depth: 1, base: true }, '', '#' + target);
+  if (['/', '/taken', '/projecten', '/afmetingen'].includes(target)) history.pushState({ depth: 1, base: true }, '', '#' + target);
 }
 
 /** Terug naar het vorige scherm; is er geen (bv. app net geopend op een artikel), dan naar [fallback]. */
@@ -46,7 +46,7 @@ export function back(fallback = '/') {
 }
 
 /**
- * Terug naar het begin van een onderdeel ([target]: '/' = inventaris, '/projecten', '/afmetingen'), en de schermen ertussen uit de
+ * Terug naar het begin van een onderdeel ([target]: '/' = inventaris, '/taken', '/projecten', '/afmetingen'), en de schermen ertussen uit de
  * geschiedenis (Terug gaat dan niet terug naar het artikel). Het keuzescherm blijft eronder liggen.
  */
 export function home(target = '/') {
@@ -58,7 +58,7 @@ export function home(target = '/') {
   history.go(floor - depth);
 }
 
-/** Naar het keuzescherm (Inventaris of Projecten). */
+/** Naar het keuzescherm. */
 export function toStart() {
   const depth = history.state?.depth ?? 0;
   if (history.state?.base && depth > 0) { history.go(-depth); return; }

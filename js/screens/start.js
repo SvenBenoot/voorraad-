@@ -1,5 +1,5 @@
 // ---- Keuzescherm
-// Na het inloggen (en telkens je de app opent): kiezen tussen de inventaris, de projecten en de afmetingen.
+// Na het inloggen (en telkens je de app opent): kiezen tussen de inventaris, de taken, de projecten en de afmetingen.
 // Onderaan wat binnenkort moet gebeuren, zodat je dat meteen ziet.
 import { html, useState } from '../../lib/preact-htm.js';
 import { GradientIcon } from '../icons.js';
@@ -8,6 +8,7 @@ import { useData, BrandBar, IconButton, plural, useDesktop } from '../ui.js';
 import { go } from '../router.js';
 import { SyncButton, SyncDialog } from '../cloud-card.js';
 import { projectStats, NoteRow, chev } from '../projects-ui.js';
+import { liveClients } from '../clients.js';
 
 function greeting() {
   const h = new Date().getHours();
@@ -46,9 +47,17 @@ export function StartScreen() {
     { text: plural(data.items.length, 'artikel', 'artikels') },
     ...(restock > 0 ? [{ text: restock + ' bijvullen', tone: 'orange' }] : [{ text: 'Alles op peil', tone: 'green' }]),
   ];
-  const projectLines = active.length === 0 ? [{ text: 'Nog geen actieve projecten' }] : [
-    { text: plural(active.length, 'actief project', 'actieve projecten') },
+  const projectLines = active.length === 0 ? [{ text: 'Nog geen actieve lijsten' }] : [
+    { text: plural(active.length, 'actieve lijst', 'actieve lijsten') },
     ...(overdue > 0 ? [{ text: overdue + ' te laat', tone: 'red' }] : openTasks > 0 ? [{ text: plural(openTasks, 'open taak', 'open taken') }] : [{ text: 'Alles afgevinkt', tone: 'green' }]),
+  ];
+
+  const clients = liveClients(data).filter((c) => !c.done);
+  const live = new Set(clients.map((c) => c.id));
+  const issues = data.clientRows.filter((r) => !r.deletedAt && r.kind === 'device' && r.issue === 'open' && live.has(r.clientId)).length;
+  const clientLines = clients.length === 0 ? [{ text: 'Nog geen lopende projecten' }] : [
+    { text: plural(clients.length, 'lopend project', 'lopende projecten') },
+    ...(issues > 0 ? [{ text: plural(issues, 'open issue', 'open issues'), tone: 'red' }] : []),
   ];
 
   const devices = liveDevices(data);
@@ -68,16 +77,17 @@ export function StartScreen() {
         <h1 class="start-title">${greeting()}</h1>
         <div class="sub">${today.charAt(0).toUpperCase() + today.slice(1)}</div>
       </div>
-      <div class="module-grid">
+      <div class="module-grid four">
         <${ModuleCard} icon="archive" title="Inventaris" lines=${inventoryLines} onClick=${() => go('/')} />
-        <${ModuleCard} icon="folder" title="Projecten" lines=${projectLines} onClick=${() => go('/projecten')} />
+        <${ModuleCard} icon="i_checklist" title="Taken" lines=${projectLines} onClick=${() => go('/taken')} />
+        <${ModuleCard} icon="apartment" title="Projecten" lines=${clientLines} onClick=${() => go('/projecten')} />
         <${ModuleCard} icon="square_foot" title="Afmetingen" lines=${deviceLines} onClick=${() => go('/afmetingen')} />
       </div>
       ${soon.length > 0 && html`<section class="start-soon">
         <div class="section">Binnenkort · ${soon.length}</div>
         <div class="note-list">
           ${soon.slice(0, 6).map((n) => html`<${NoteRow} key=${n.id} note=${n} projectName=${names.get(n.projectId)}
-            onOpen=${() => go('/project/' + n.projectId)} />`)}
+            onOpen=${() => go('/lijst/' + n.projectId)} />`)}
         </div>
         ${soon.length > 6 && html`<p class="small faint">en nog ${soon.length - 6}</p>`}
       </section>`}

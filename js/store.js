@@ -2,6 +2,7 @@
 // Zelfde opbouw als de Android-app (voorraad.json), zodat een reservekopie van de ene in de andere past.
 // Waar ze bewaard worden, regelt storage.js.
 import { localStore } from './storage.js';
+import { normClient, normRow } from './clients.js';
 
 // De opslag op het toestel. Ben je ingelogd voor online opslaan, dan stuurt cloud.js elke wijziging ook door.
 const backend = localStore;
@@ -134,6 +135,9 @@ export function normalize(raw) {
     devices: (raw?.devices ?? []).filter((x) => x?.id != null).map(normDevice),
     // Schetsen bij een project (sinds 1.27), ook met deletedAt.
     sketches: (raw?.sketches ?? []).filter((x) => x?.id != null && x.projectId != null).map(normSketch),
+    // Projecten: integratie per klant (sinds 1.28) en hun regels (toestellen, VLAN's, patchlatten, frequenties), ook met deletedAt.
+    clients: (raw?.clients ?? []).filter((x) => x?.id != null).map(normClient),
+    clientRows: (raw?.clientRows ?? []).filter((x) => x?.id != null && x.clientId != null).map(normRow),
   };
   // De categorieën die er in 1.7 bijkwamen één keer toevoegen (vóór "Andere"), tenzij er al een met die naam is.
   if (raw?.categories?.length && !raw.extraCategories) {
@@ -415,8 +419,15 @@ export const store = {
       const notes = d.notes.filter((n) => !gone.has(n.projectId) && !(n.deletedAt && n.deletedAt <= limit));
       const devices = d.devices.filter((x) => !(x.deletedAt && x.deletedAt <= limit));
       const sketches = d.sketches.filter((x) => !gone.has(x.projectId) && !(x.deletedAt && x.deletedAt <= limit));
+      // Projecten (klanten) met hun regels, en losse verwijderde regels.
+      const goneClients = new Set(d.clients.filter((c) => c.deletedAt && c.deletedAt <= limit).map((c) => c.id));
+      const clients = d.clients.filter((c) => !goneClients.has(c.id));
+      const clientRows = d.clientRows.filter((x) => !goneClients.has(x.clientId) && !(x.deletedAt && x.deletedAt <= limit));
       if (keep.length === d.trash.length && projects.length === d.projects.length && notes.length === d.notes.length
-        && devices.length === d.devices.length && sketches.length === d.sketches.length) return null;
+        && devices.length === d.devices.length && sketches.length === d.sketches.length
+        && clients.length === d.clients.length && clientRows.length === d.clientRows.length) return null;
+      d.clients = clients;
+      d.clientRows = clientRows;
       d.sketches = sketches;
       d.trash = keep;
       d.projects = projects;
@@ -644,6 +655,103 @@ export const store = {
     });
   },
 
+  // ---- projecten (integratie per klant)
+
+  client(id) { return data.clients.find((c) => c.id === id && !c.deletedAt); },
+
+  async addClient(fields) {
+    const now = Date.now();
+    const c = normClient({ ...fields, id: newId(), createdAt: now, updatedAt: now });
+    await this.update((d) => { d.clients = [...d.clients, c]; return d; });
+    return c;
+  },
+
+  editClient(id, patch) {
+    return this.update((d) => {
+      const old = d.clients.find((c) => c.id === id);
+      if (!old) return null;
+      const next = normClient({ ...old, ...patch, updatedAt: Date.now() });
+      if (same(old, next, ['updatedAt'])) return null;
+      d.clients = d.clients.map((c) => (c.id === id ? next : c));
+      return d;
+    });
+  },
+
+  /** Naar de prullenmand (30 dagen); de regels blijven erbij en komen mee terug. */
+  deleteClient(id) {
+    const now = Date.now();
+    return this.update((d) => {
+      if (!d.clients.some((c) => c.id === id && !c.deletedAt)) return null;
+      d.clients = d.clients.map((c) => (c.id === id ? { ...c, deletedAt: now, updatedAt: now } : c));
+      return d;
+    });
+  },
+
+  restoreClient(id) {
+    return this.update((d) => {
+      if (!d.clients.some((c) => c.id === id && c.deletedAt)) return null;
+      d.clients = d.clients.map((c) => { if (c.id !== id) return c; const { deletedAt, ...rest } = c; return { ...rest, updatedAt: Date.now() }; }); // eslint-disable-line no-unused-vars
+      return d;
+    });
+  },
+
+  /** Definitief weg, met alle regels ([ids] weglaten = alle verwijderde projecten). */
+  deleteClientsForever(ids) {
+    return this.update((d) => {
+      const gone = new Set(d.clients.filter((c) => c.deletedAt && (!ids || ids.includes(c.id))).map((c) => c.id));
+      if (!gone.size) return null;
+      d.clients = d.clients.filter((c) => !gone.has(c.id));
+      d.clientRows = d.clientRows.filter((x) => !gone.has(x.clientId));
+      return d;
+    });
+  },
+
+  /** Nieuwe regel (toestel, VLAN, patchlat of frequentie) bij een klant. */
+  async addRow(clientId, kind, fields) {
+    const now = Date.now();
+    const x = normRow({ ...fields, kind, clientId, id: newId(), createdAt: now, updatedAt: now });
+    await this.update((d) => {
+      d.clientRows = [...d.clientRows, x];
+      // Zo staat het project bovenaan bij "laatst gewijzigd".
+      d.clients = d.clients.map((c) => (c.id === clientId ? { ...c, updatedAt: now } : c));
+      return d;
+    });
+    return x;
+  },
+
+  editRow(id, patch) {
+    return this.update((d) => {
+      const old = d.clientRows.find((x) => x.id === id);
+      if (!old) return null;
+      const now = Date.now();
+      const next = normRow({ ...old, ...patch, id: old.id, kind: old.kind, clientId: old.clientId, updatedAt: now });
+      if (JSON.stringify({ ...old, updatedAt: 0 }) === JSON.stringify({ ...next, updatedAt: 0 })) return null;
+      d.clientRows = d.clientRows.map((x) => (x.id === id ? next : x));
+      d.clients = d.clients.map((c) => (c.id === old.clientId ? { ...c, updatedAt: now } : c));
+      return d;
+    });
+  },
+
+  /** Naar de prullenmand; met Ongedaan maken in de melding terug te zetten (restoreRows). */
+  deleteRows(ids) {
+    const now = Date.now();
+    const set = new Set(ids);
+    return this.update((d) => {
+      if (!d.clientRows.some((x) => set.has(x.id) && !x.deletedAt)) return null;
+      d.clientRows = d.clientRows.map((x) => (set.has(x.id) && !x.deletedAt ? { ...x, deletedAt: now, updatedAt: now } : x));
+      return d;
+    });
+  },
+
+  restoreRows(ids) {
+    const set = new Set(ids);
+    return this.update((d) => {
+      if (!d.clientRows.some((x) => set.has(x.id) && x.deletedAt)) return null;
+      d.clientRows = d.clientRows.map((x) => { if (!set.has(x.id) || !x.deletedAt) return x; const { deletedAt, ...rest } = x; return { ...rest, updatedAt: Date.now() }; }); // eslint-disable-line no-unused-vars
+      return d;
+    });
+  },
+
   // ---- eigen productlijst (ingelezen uit een CRM-export; los van de gegevens, niet in de reservekopie)
 
   getCatalog() { return backend.loadCatalog(); },
@@ -753,7 +861,8 @@ export const store = {
     // Zo ook voor de afmetingen (sinds 1.24).
     const keep = { ...(raw && !('projects' in raw) ? { projects: data.projects, notes: data.notes } : {}),
       ...(raw && !('devices' in raw) ? { devices: data.devices } : {}),
-      ...(raw && !('sketches' in raw) ? { sketches: data.sketches } : {}) };
+      ...(raw && !('sketches' in raw) ? { sketches: data.sketches } : {}),
+      ...(raw && !('clients' in raw) ? { clients: data.clients, clientRows: data.clientRows } : {}) };
     data = normalize(raw ? { ...raw, ...keep } : raw);
     emit();
     sync(prev, data);
@@ -809,7 +918,7 @@ function freshCode(d) {
 // ---- instellingen (klein, per toestel)
 
 const SETTINGS_KEY = 'voorraad-instellingen';
-const settingDefaults = { cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, projectsAt: 0, projectsFullAt: 0, notesAt: 0, notesFullAt: 0, devicesAt: 0, devicesFullAt: 0, sketchesAt: 0, sketchesFullAt: 0, penSeen: false, sketchTool: null, photosCleared: false, cloudDirty: false, theme: 'SYSTEM', sort: 'NAME', swipeLearned: false, lastBackup: 0, scanSound: true, startAt: '/start', projectSort: 'RECENT', unit: 'mm', deviceSeed: 0 };
+const settingDefaults = { cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, projectsAt: 0, projectsFullAt: 0, notesAt: 0, notesFullAt: 0, devicesAt: 0, devicesFullAt: 0, sketchesAt: 0, sketchesFullAt: 0, clientsAt: 0, clientsFullAt: 0, clientRowsAt: 0, clientRowsFullAt: 0, routesV: 0, penSeen: false, sketchTool: null, photosCleared: false, cloudDirty: false, theme: 'SYSTEM', sort: 'NAME', swipeLearned: false, lastBackup: 0, scanSound: true, startAt: '/start', projectSort: 'RECENT', unit: 'mm', deviceSeed: 0 };
 
 function readSettings() {
   try { return { ...settingDefaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
