@@ -190,6 +190,7 @@ p { margin: 4px 0; }
 .chip-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--pad)); padding: 2px var(--pad); }
 .chip-row::-webkit-scrollbar { display: none; }
 .chip-row.tight { margin: 0; padding: 0; }
+.chip-row.wrap { flex-wrap: wrap; overflow: visible; }
 
 .pill { display: inline-flex; align-items: center; justify-content: center; min-width: 74px; height: 26px; padding: 0 10px;
   border-radius: 13px; font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -363,6 +364,7 @@ p { margin: 4px 0; }
   border: 3px solid rgba(255, 255, 255, .85); border-radius: 18px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .25); }
 .scanner-error { background: var(--card); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; }
 .scanner-error .empty-text { max-width: 320px; }
+.scanner-error .btn { margin-top: 16px; }
 .scan-bottom { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 .batch { max-height: 180px; overflow-y: auto; margin-top: 8px; }
 .batch-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }

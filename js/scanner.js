@@ -87,6 +87,7 @@ export function Scanner({ onCode, torch = false, onTorchSupport }) {
   codeRef.current = onCode;
   const trackRef = useRef(null);
   const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0); // Opnieuw proberen = camera opnieuw starten
 
   useEffect(() => {
     let stopped = false;
@@ -128,7 +129,7 @@ export function Scanner({ onCode, torch = false, onTorchSupport }) {
       stream?.getTracks().forEach((t) => t.stop());
       trackRef.current = null;
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     const t = trackRef.current;
@@ -141,7 +142,8 @@ export function Scanner({ onCode, torch = false, onTorchSupport }) {
       <div class="empty-title">Geen toegang tot de camera</div>
       <div class="empty-text">${error === 'denied'
         ? 'Geef de app toegang tot de camera en probeer opnieuw.'
-        : 'De camera kon niet starten. Probeer opnieuw.'}</div>
+        : 'De camera kon niet starten.'}</div>
+      <button type="button" class="btn btn-secondary" onClick=${() => { setError(null); setAttempt((n) => n + 1); }}><span>Opnieuw proberen</span></button>
     </div>`;
   }
 

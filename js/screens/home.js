@@ -2,7 +2,7 @@
 // Zoeken, filteren op categorie of "Bijvullen" en op merk, sorteren, en vegen om te wijzigen of te verwijderen.
 import { html, useState } from '../../lib/preact-htm.js';
 import { Icon } from '../icons.js';
-import { prefs, collator, categoryOf, needsRestock, SORT_MODES } from '../store.js';
+import { prefs, collator, categoryOf, needsRestock, fold, SORT_MODES } from '../store.js';
 import { trashItem,
   useData, usePrefs, BrandBar, IconButton, Footer, Button, SearchField, FilterChip, StatusBanner, EmptyState,
   ItemCard, SwipeRow, ConfirmDialog, SectionHeader, plural, Dialog, DialogButtons,
@@ -12,6 +12,8 @@ import { SyncButton, SyncDialog } from '../cloud-card.js';
 
 // Zoeken, filter en merk blijven staan als je een artikel opent en terugkomt.
 const kept = { query: '', filter: 'all', brand: null };
+// Vegen kan enkel met een vinger: op een pc zonder aanraakscherm de uitleg niet tonen.
+const touch = window.matchMedia?.('(pointer: coarse)').matches ?? true;
 function useKept(key) {
   const [v, setV] = useState(kept[key]);
   return [v, (x) => { kept[key] = x; setV(x); }];
@@ -38,14 +40,14 @@ export function HomeScreen() {
   const brands = [...brandCounts.keys()].sort(collator.compare);
   const activeBrand = brand && brandCounts.has(brand) ? brand : null;
   const catOrder = Object.fromEntries(data.categories.map((c, i) => [c.id, i]));
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
   const byName = (a, b) => collator.compare(a.name, b.name);
 
   const shown = data.items
     .filter((it) => activeFilter === 'all' || (activeFilter === 'restock' ? needsRestock(it) : categoryOf(data, it).id === activeFilter))
     .filter((it) => !activeBrand || it.brand === activeBrand)
     .filter((it) => {
-      const hay = `${it.name} ${it.brand ?? ''} ${it.location} ${it.note} ${it.code} ${categoryOf(data, it).name}`.toLowerCase();
+      const hay = fold(`${it.name} ${it.brand ?? ''} ${it.location} ${it.note} ${it.code} ${categoryOf(data, it).name}`);
       return words.every((w) => hay.includes(w));
     })
     .sort({
@@ -123,7 +125,7 @@ export function HomeScreen() {
 
       ${rows}
 
-      ${data.items.length > 0 && !p.swipeLearned && html`<p class="small faint">Veeg naar rechts om te wijzigen, naar links om te verwijderen.</p>`}
+      ${data.items.length > 0 && !p.swipeLearned && touch && html`<p class="small faint">Veeg naar rechts om te wijzigen, naar links om te verwijderen.</p>`}
     </main>
     <${Footer}>
       <${Button} kind="primary" icon="i_scan" cls="wide" onClick=${() => go('/scan')}>Scannen<//>
