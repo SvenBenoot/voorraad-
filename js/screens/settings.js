@@ -139,7 +139,7 @@ export function SettingsScreen() {
         <div class="set-label">Thema</div>
         <div class="chip-row tight">${themes.map(([k, l]) => html`<${FilterChip} selected=${p.theme === k} onClick=${() => prefs.set({ theme: k })}>${l}<//>`)}</div>
         <div class="set-label">Openen met</div>
-        <div class="chip-row tight">${starts.map(([k, l]) => html`<${FilterChip} selected=${p.startAt === k} onClick=${() => prefs.set({ startAt: k })}>${l}<//>`)}</div>
+        <div class="chip-row tight wrap">${starts.map(([k, l]) => html`<${FilterChip} selected=${p.startAt === k} onClick=${() => prefs.set({ startAt: k })}>${l}<//>`)}</div>
         <div class="setting-row">
           <div><div class="card-title">Piep bij scannen</div><div class="small faint">Toon bij een gelezen code.</div></div>
           <${Switch} checked=${p.scanSound} label="Piep bij scannen" onChange=${(v) => prefs.set({ scanSound: v })} />
@@ -202,7 +202,7 @@ export function SettingsScreen() {
         <p class="small faint">${deletedClients ? plural(deletedClients, 'project', 'projecten') + ' · 30 dagen bewaard' : 'Leeg'}</p>
       <//>
       <${Card} onClick=${() => go('/verwijderde-afmetingen')}>
-        <div class="card-title">Verwijderde toestellen</div>
+        <div class="card-title">Verwijderde afmetingen</div>
         <p class="small faint">${deletedDevices ? plural(deletedDevices, 'toestel', 'toestellen') + ' · 30 dagen bewaard' : 'Leeg'}</p>
       <//></section>
 

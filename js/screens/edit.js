@@ -19,6 +19,8 @@ export function EditScreen({ id, code: presetCode, product }) {
   const p = usePrefs();
   const original = id ? data.items.find((i) => i.id === id) : null;
   const itemId = useRef(original?.id ?? newId()).current;
+  // Het artikel zoals het was bij het openen (original volgt de winkel en kan intussen wijzigen).
+  const first = useRef(original).current;
 
   const [name, setName] = useState(original?.name ?? '');
   const [brand, setBrand] = useState(original?.brand ?? '');
@@ -71,7 +73,7 @@ export function EditScreen({ id, code: presetCode, product }) {
   }, []);
   const dirty = !original
     ? name.trim() !== '' || brand.trim() !== '' || icon !== 'other'
-    : name !== original.name || brand !== (original.brand ?? '') || category !== original.category || quantity !== original.quantity
+    : name !== original.name || brand !== (original.brand ?? '') || category !== original.category || quantity !== (first ?? original).quantity
       || minimum !== original.minimum || location !== original.location || note !== original.note
       || code !== original.code || icon !== original.icon;
 
@@ -87,9 +89,13 @@ export function EditScreen({ id, code: presetCode, product }) {
     setBusy(true);
     try {
       const now = Date.now();
+      // Aantal niet aangeraakt: het huidige aantal houden. Intussen kan het gewijzigd zijn (scan, ander toestel),
+      // en dan zou Bewaren dat terugdraaien.
+      const current = original && store.item(original.id);
+      const qty = current && first && quantity === first.quantity ? current.quantity : quantity;
       await store.save({
-        ...(original ?? { id: itemId, createdAt: now }),
-        code: code.trim(), name: trimmed, brand: brand.trim(), category, quantity, minimum,
+        ...(current ?? original ?? { id: itemId, createdAt: now }),
+        code: code.trim(), name: trimmed, brand: brand.trim(), category, quantity: qty, minimum,
         location: location.trim(), note: note.trim(), icon,
       });
     } catch {
