@@ -912,7 +912,7 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 /* één project: tabbladen met icoon, label en aantal */
 .content.cl-m { gap: 12px; padding-top: 10px; }
 .cl-sub { padding: 0 2px; margin-bottom: -4px; }
-.ctabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; padding: 3px; border-radius: 14px; background: var(--card-fill); border: 1px solid var(--card-edge); }
+.ctabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; padding: 3px; border-radius: 14px; background: var(--card-fill); border: 1px solid var(--card-edge); }
 .ctabs button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 58px; padding: 7px 1px 6px; border: 0; border-radius: 10px;
   background: none; color: var(--sub); font: inherit; cursor: pointer; min-width: 0; }
 .ctabs button.on { background: var(--accent-bg); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -1140,3 +1140,46 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 .tbl td { white-space: nowrap; }
 .tbl td.c-dev, .tbl td.c-note { white-space: normal; }
 .t-dev-txt > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+
+/* 1.29.1: meerdere knoppen in een veld, kopiëren en IP openen in de tabel */
+.field-btns { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); display: flex; }
+.field-btns .field-btn { position: static; transform: none; width: 40px; }
+.field-in.has-btn.n2 input { padding-right: 86px; }
+.field-in.has-btn.n3 input { padding-right: 126px; }
+.t-copy { display: inline-flex; align-items: center; gap: 2px; }
+.cp-btn { width: 26px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--accent); display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; opacity: 0; flex: none; }
+.tbl tr:hover .cp-btn, .cp-btn:focus-visible { opacity: 1; }
+.cp-btn:hover { background: var(--accent-bg); }
+@media (hover: none) { .cp-btn { opacity: 1; } }
+.ip-link { color: var(--accent); text-decoration: none; }
+.ip-link:hover { text-decoration: underline; }
+@media (max-width: 480px) { .ctab-l { font-size: 10px; letter-spacing: -.3px; } .ctabs button { padding-left: 0; padding-right: 0; } }
+
+/* logins (versleuteld) */
+.lock-card { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.lock-head { display: flex; gap: 12px; align-items: flex-start; }
+.lock-ic { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-bg); color: var(--accent); display: flex; align-items: center; justify-content: center; flex: none; }
+.lock-card .setting-row { margin: 0; }
+.lock-note { display: flex; align-items: center; gap: 6px; }
+.sv { max-width: 100%; }
+.sv .mono { overflow-wrap: anywhere; }
+.cp-btn.on { opacity: 1; }
+.login-card .kv-row { grid-template-columns: 66px 1fr; align-items: center; }
+.tbl-login td { white-space: normal; }
+
+/* patchlijst: toestel naast het poortnummer, patchlatten inklapbaar */
+.port-row { grid-template-columns: 46px minmax(0, 1fr); }
+.port-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.port-main .port-dev { font-size: 14.5px; color: var(--text); }
+.port-sub { font-size: 12.5px; color: var(--sub); overflow-wrap: anywhere; }
+.port-link .icon { color: var(--accent); }
+.port-link { color: var(--text); }
+.panel-head { padding: 6px 6px 6px 6px; }
+.panel-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px; border: 0; border-radius: 10px; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.panel-toggle .row-titles { display: flex; flex-direction: column; }
+.panel-chev { flex: none; color: var(--faint); transform: rotate(-90deg); transition: transform .15s; }
+.panel-card.closed .panel-chev { transform: rotate(180deg); }
+.panel-card.closed .panel-head { border-bottom: 0; }
+@media (hover: hover) and (pointer: fine) { .panel-toggle:hover { background: var(--hover); } }

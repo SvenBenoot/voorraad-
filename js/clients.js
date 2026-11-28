@@ -49,12 +49,12 @@ export const KINDS = {
         { key: 'serial', label: 'Serienummer', mono: true, unique: true, scan: true, wide: true },
       ] },
       { title: 'Netwerk', fields: [
-        { key: 'ip', label: 'IP-adres', hint: 'bv. 192.168.1.20', mono: true, warn: true, fmt: 'ip' },
-        { key: 'patch', label: 'Patchpunt', hint: 'bv. A12', mono: true, unique: true, fmt: 'patch' },
+        { key: 'ip', label: 'IP-adres', hint: 'bv. 192.168.1.20', mono: true, warn: true, fmt: 'ip', wide: true },
         { key: 'mac', label: 'MAC-adres', hint: 'AA:BB:CC:DD:EE:FF', mono: true, warn: true, scan: true, wide: true, fmt: 'mac' },
+        { key: 'patch', label: 'Patchpunt', hint: 'bv. A12', mono: true, unique: true, fmt: 'patch' },
         { key: 'switch', label: 'Switch', suggest: true },
         { key: 'port', label: 'Poort', hint: 'bv. 12', mono: true },
-        { key: 'switchLoc', label: 'Switchlocatie', hint: 'bv. Rack serverlokaal', suggest: true, wide: true },
+        { key: 'switchLoc', label: 'Switchlocatie', hint: 'bv. Rack', suggest: true },
       ] },
       { title: 'Opvolging', fields: [
         { key: 'phase', label: 'Projectfase', suggest: true },
@@ -99,6 +99,16 @@ export const KINDS = {
       { key: 'location', label: 'Locatie', hint: 'bv. Rack serverlokaal', suggest: true, wide: true },
     ] }],
     extra: ['size', 'ports'],
+  },
+  // Logins (sinds 1.30): enkel naam en adres staan leesbaar; gebruiker, wachtwoord en opmerking zitten versleuteld
+  // in secret (zie vault.js). Nooit in de Excel.
+  login: {
+    label: 'Login', many: 'Logins', one: 'login', some: 'logins', icon: 'key',
+    groups: [{ title: 'Login', fields: [
+      { key: 'name', label: 'Toestel of dienst', hint: 'bv. Crestron processor', suggest: 'devices', wide: true },
+      { key: 'url', label: 'Adres', hint: 'bv. 192.168.1.20', mono: true, wide: true },
+    ] }],
+    extra: ['secret'],
   },
 };
 export const KIND_KEYS = Object.keys(KINDS);
@@ -162,6 +172,7 @@ export function normRow(x) {
     r.issue = ISSUES.some((i) => i.key === x.issue) ? x.issue : '';
     r.notOurs = !!x.notOurs;
   }
+  if (kind === 'login') r.secret = str(x.secret);
   if (kind === 'panel') {
     // Prefix: de letter(s) voor elk poortnummer (A → A1, A2…). Patchlatten van vóór 1.29 hadden er geen: dan uit de naam
     // als die enkel een letter is ("A" of "Patchlat A").
@@ -197,6 +208,7 @@ function freqKey(v) {
 export function rowName(r) {
   if (r.kind === 'vlan') return [r.vlanId && 'VLAN ' + r.vlanId, r.name].filter(Boolean).join(' · ') || 'VLAN';
   if (r.kind === 'panel') return panelName(r);
+  if (r.kind === 'login') return r.name || 'Login';
   const what = [r.brand, r.model].filter((t) => t.trim()).join(' ');
   if (r.kind === 'freq') return [what, r.room].filter(Boolean).join(' · ') || 'Frequentie';
   return [what, r.zone].filter(Boolean).join(' · ') || r.room || 'Toestel';
@@ -212,7 +224,15 @@ export function findSame(rows, kind, field, value, except) {
   return rows.find((r) => r.kind === kind && r.id !== except && !r.deletedAt && keyOf(field, r[field]) === k) ?? null;
 }
 
-/** Ids van regels die een waarde delen met een andere regel, per veld: { serial: Set, patch: Set, … }. */
+/** Ander toestel op dezelfde switch en poort (beide ingevuld), of null. */
+export function sameSwitchPort(rows, r, except) {
+  const sw = uniqKey(r.switch);
+  const port = uniqKey(r.port);
+  if (!sw || !port) return null;
+  return rows.find((x) => x.kind === 'device' && x.id !== except && !x.deletedAt && uniqKey(x.switch) === sw && uniqKey(x.port) === port) ?? null;
+}
+
+/** Ids van regels die een waarde delen met een andere regel, per veld: { serial: Set, patch: Set, … }; bij toestellen ook swport. */
 export function duplicates(rows, kind) {
   const out = {};
   for (const f of fieldsOf(kind).filter((x) => x.unique || x.warn)) {
@@ -224,6 +244,15 @@ export function duplicates(rows, kind) {
       seen.set(k, [...(seen.get(k) ?? []), r.id]);
     }
     out[f.key] = new Set([...seen.values()].filter((ids) => ids.length > 1).flat());
+  }
+  if (kind === 'device') {
+    const seen = new Map();
+    for (const r of rows) {
+      if (r.kind !== 'device' || !uniqKey(r.switch) || !uniqKey(r.port)) continue;
+      const k = uniqKey(r.switch) + '|' + uniqKey(r.port);
+      seen.set(k, [...(seen.get(k) ?? []), r.id]);
+    }
+    out.swport = new Set([...seen.values()].filter((ids) => ids.length > 1).flat());
   }
   return out;
 }
@@ -354,6 +383,7 @@ export const SORTS = {
   vlan: [{ key: 'id', label: 'VLAN ID', cmp: (a, b) => numOr(a.vlanId) - numOr(b.vlanId) || collator.compare(a.name, b.name) }],
   freq: [{ key: 'freq', label: 'Frequentie', cmp: (a, b) => numOr(a.freq) - numOr(b.freq) || collator.compare(a.room, b.room) }],
   panel: [{ key: 'name', label: 'Naam', cmp: (a, b) => collator.compare(a.name, b.name) || a.createdAt - b.createdAt }],
+  login: [{ key: 'name', label: 'Naam', cmp: (a, b) => collator.compare(a.name, b.name) || a.createdAt - b.createdAt }],
 };
 
 // ---- zoeken

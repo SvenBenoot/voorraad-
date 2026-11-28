@@ -18,9 +18,10 @@ import { ShareDialog } from './settings.js';
 import {
   MARKETS, KINDS, CLIENT_GROUPS, ISSUES, PANEL_SIZES, MAX_PORTS, SORTS, fieldsOf, systemsFor, issueOf, liveClients, rowsOf,
   rowName, findSame, duplicates, tidyMac, tidyFreq, uniqKey, words, rowText, clientText, hit, hitLabel, FORMATS, parsePatch, patchKey,
-  portLabel, panelName, patchMap, portUsed, macFrom, inRange, isCidr, tidyPrefix,
+  portLabel, panelName, patchMap, portUsed, macFrom, inRange, isCidr, isIp, tidyPrefix, sameSwitchPort,
 } from '../clients.js';
 import { clientXlsx } from '../clients-export.js';
+import * as vault from '../vault.js';
 
 const touch = () => window.matchMedia('(pointer: coarse)').matches;
 
@@ -45,6 +46,26 @@ const SYSTEM_ICON = {
 };
 const deviceIcon = (r) => SYSTEM_ICON[r.system] ?? 'device';
 
+/** Tekst naar het klembord, met een korte melding. */
+async function copyText(text, what = 'Gekopieerd') {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Oudere browsers: via een verborgen tekstveld.
+    const t = document.createElement('textarea');
+    t.value = text;
+    t.setAttribute('readonly', '');
+    t.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+    document.body.appendChild(t);
+    t.select();
+    try { document.execCommand('copy'); } catch { /* niets aan te doen */ }
+    t.remove();
+  }
+  toast(what);
+}
+/** Webpagina van een toestel openen (http://IP) in een nieuw venster. */
+const openIp = (ip) => window.open('http://' + ip.trim(), '_blank', 'noopener');
+
 const dateOf = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const fmtDay = (s) => (s ? dateOf(s).toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const marketLabel = (k) => MARKETS.find((m) => m.key === k)?.label ?? '';
@@ -54,7 +75,7 @@ const join = (...parts) => parts.filter((x) => x && String(x).trim()).join(' · 
 
 /** Aantal toestellen, VLAN's, frequenties, patchlatten, poorten (in gebruik) en open issues. */
 export function clientStats(d) {
-  const map = new Map(d.clients.map((c) => [c.id, { device: 0, vlan: 0, freq: 0, panel: 0, ports: 0, used: 0, issues: 0, last: c.updatedAt }]));
+  const map = new Map(d.clients.map((c) => [c.id, { device: 0, vlan: 0, freq: 0, panel: 0, login: 0, ports: 0, used: 0, issues: 0, last: c.updatedAt }]));
   const byClient = new Map();
   for (const r of d.clientRows) {
     const s = map.get(r.clientId);
@@ -211,6 +232,9 @@ function suggestionsFor(d, clientId, kind, f) {
   } else if (f.suggest === 'partners') {
     addAll(d.clients.flatMap((c) => [c.netPartner, c.signPartner]));
     out.add('NVT');
+  } else if (f.suggest === 'devices') {
+    // Logins: namen van de toestellen van deze klant.
+    addAll(rowsOf(d, clientId, 'device').flatMap((r) => [r.zone && join(r.brand, r.model, r.zone), join(r.brand, r.model)]));
   } else if (f.suggest === 'isp') {
     addAll(d.clients.map((c) => c.isp));
   } else if (f.suggest) {
@@ -232,7 +256,7 @@ const fmtError = (f, value) => {
  * (scannen of kiezen). Velden met een vaste vorm (f.fmt) worden tijdens het typen bijgewerkt: enkel cijfers en punten
  * bij een IP-adres, AA:BB:… bij een MAC-adres. Of de vorm klopt, zie je zodra je het veld verlaat of op Bewaren tikt.
  */
-function Field({ f, value, onInput, error, warn, help, listId, onScan, button, autoFocus, tried, children }) {
+function Field({ f, value, onInput, error, warn, help, listId, onScan, button, buttons, autoFocus, tried, children }) {
   const F = FORMATS[f.fmt];
   const [left, setLeft] = useState(false);
   const err = error || (left || tried ? fmtError(f, value) : '');
@@ -257,15 +281,15 @@ function Field({ f, value, onInput, error, warn, help, listId, onScan, button, a
     onInput: typed, onBlur: () => setLeft(true), autoFocus, autocapitalize: caps,
     autocorrect: f.mono || f.type ? 'off' : null, spellcheck: f.mono || f.type ? false : null,
   };
-  const btn = button ?? (onScan && { icon: 'i_scan', label: f.label + ' scannen', title: 'Scannen', onClick: onScan });
+  const btns = (buttons ?? [button, onScan && { icon: 'i_scan', label: f.label + ' scannen', title: 'Scannen', onClick: onScan }]).filter(Boolean);
   return html`<label class=${'field' + (f.wide || f.multiline ? ' wide' : '')}>
     <span class="field-label">${f.label}</span>
-    <span class=${'field-in' + (btn ? ' has-btn' : '')}>
+    <span class=${'field-in' + (btns.length ? ' has-btn n' + btns.length : '')}>
       ${f.multiline ? html`<textarea rows="3" ...${props}></textarea>`
         : html`<input type=${f.type ?? 'text'} inputmode=${f.inputmode ?? F?.inputmode} list=${listId} enterkeyhint="done" autocomplete="off"
           onKeyDown=${(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} ...${props} />`}
-      ${btn && html`<button type="button" class="field-btn" aria-label=${btn.label} title=${btn.title ?? btn.label}
-        onClick=${(e) => { e.preventDefault(); btn.onClick(); }}><${Icon} name=${btn.icon} size=${20} /></button>`}
+      ${btns.length > 0 && html`<span class="field-btns">${btns.map((b) => html`<button type="button" key=${b.icon} class="field-btn" aria-label=${b.label}
+        title=${b.title ?? b.label} onClick=${(e) => { e.preventDefault(); b.onClick(); }}><${Icon} name=${b.icon} size=${20} /></button>`)}</span>`}
     </span>
     ${err ? html`<span class="field-help tone-text-red" role="alert">${err}</span>`
       : warn ? html`<span class="field-help tone-text-orange">${warn}</span>`
@@ -486,6 +510,10 @@ function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSaved, onCo
     if (vlan) helps.ip = rowName(vlan);
     else if (ranged.length) warns.ip = "Valt in geen enkel VLAN.";
   }
+  if (kind === 'device') {
+    const other = sameSwitchPort(rows, v, row?.id);
+    if (other) warns.port = `Zelfde switch en poort als ${rowName(other)}.`;
+  }
   if (kind === 'panel' && !v.prefix && tried) errors.prefix = 'Geef een prefix (1 tot 3 letters).';
   const size = Math.min(MAX_PORTS, Math.max(1, parseInt(v.size, 10) || 0));
   const badSize = kind === 'panel' && !(parseInt(v.size, 10) >= 1 && parseInt(v.size, 10) <= MAX_PORTS);
@@ -559,10 +587,16 @@ function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSaved, onCo
     const opts = f.suggest ? suggestionsFor(data, clientId, kind, f) : [];
     if (opts.length) lists[f.key] = opts;
     const isPatch = kind === 'device' && f.key === 'patch';
+    const val = String(v[f.key] ?? '').trim();
+    // Knoppen rechts in het veld: webpagina openen (IP), kopiëren (als er iets in staat), scannen, patchpunt kiezen.
+    const buttons = [
+      f.fmt === 'ip' && kind === 'device' && isIp(val) && { icon: 'i_open', label: 'Webpagina openen', onClick: () => openIp(val) },
+      (f.key === 'serial' || f.key === 'mac' || (kind === 'device' && f.key === 'ip')) && val && { icon: 'i_copy', label: f.label + ' kopiëren', title: 'Kopiëren', onClick: () => copyText(val, f.label + ' gekopieerd') },
+      f.scan && { icon: 'i_scan', label: f.label + ' scannen', title: 'Scannen', onClick: () => setScanFor(f) },
+      isPatch && { icon: 'grid_view', label: 'Patchpunt kiezen', onClick: () => setPicking(true) },
+    ].filter(Boolean);
     return html`<${Field} key=${f.key} f=${f} value=${v[f.key]} onInput=${set(f.key)} listId=${opts.length ? 'dl-r-' + f.key : null}
-      error=${errors[f.key]} warn=${warns[f.key]} help=${helps[f.key]} tried=${tried}
-      onScan=${f.scan ? () => setScanFor(f) : null}
-      button=${isPatch ? { icon: 'grid_view', label: 'Patchpunt kiezen', onClick: () => setPicking(true) } : null}>
+      error=${errors[f.key]} warn=${warns[f.key]} help=${helps[f.key]} tried=${tried} buttons=${buttons}>
       ${isPatch && patch?.need === 'lat' && panels.length > 0 && html`<span class="chip-wrap lat-chips">
         ${panels.map((x) => {
           const used = taken.get(x.prefix + patch.n);
@@ -838,6 +872,16 @@ function DeviceList({ list, dups, grouped, closed, onToggle, onOpen }) {
 // ---- tabel (pc): één regel per toestel, VLAN of frequentie, alle belangrijke velden in kolommen
 
 const cellOf = (v, cls = '') => (v ? html`<span class=${cls}>${v}</span>` : html`<span class="faint">–</span>`);
+const stop = (e) => e.stopPropagation();
+/** Cel met een waarde die je met één klik kopieert (knopje verschijnt als je over de regel gaat). */
+const copyCell = (v, cls, label) => (v ? html`<span class="t-copy"><span class=${cls}>${v}</span>
+  <button type="button" class="cp-btn" title="Kopiëren" aria-label=${label + ' kopiëren'} onClick=${(e) => { stop(e); copyText(v, label + ' gekopieerd'); }}>
+    <${Icon} name="i_copy" size=${15} /></button></span>` : cellOf(v));
+/** IP-adres als link naar de webpagina van het toestel, plus kopiëren. */
+const ipCell = (v, cls) => (isIp(v) ? html`<span class="t-copy"><a class=${cls + ' ip-link'} href=${'http://' + v} target="_blank" rel="noopener noreferrer"
+  title="Webpagina openen" onClick=${stop}>${v}</a>
+  <button type="button" class="cp-btn" title="Kopiëren" aria-label="IP-adres kopiëren" onClick=${(e) => { stop(e); copyText(v, 'IP-adres gekopieerd'); }}>
+    <${Icon} name="i_copy" size=${15} /></button></span>` : copyCell(v, cls, 'IP-adres'));
 const TABLE_COLS = {
   device: [
     { key: 'dev', label: 'Toestel', sort: 'brand', cls: 'c-dev', cell: (r) => {
@@ -848,11 +892,11 @@ const TABLE_COLS = {
           ${r.note && html`<span class="small faint t-note">${r.note}</span>`}</span></span>`;
     } },
     { key: 'place', label: 'Locatie', sort: 'place', cell: (r) => cellOf(join(r.floor, r.room)) },
-    { key: 'serial', label: 'Serienummer', cls: 'c-mono', cell: (r, d) => cellOf(r.serial, 'mono ' + toneOf(mark(d, 'serial', r.id, 'err'))) },
-    { key: 'ip', label: 'IP-adres', sort: 'ip', cls: 'c-mono', cell: (r, d) => cellOf(r.ip, 'mono ' + toneOf(mark(d, 'ip', r.id, 'warn'))) },
-    { key: 'mac', label: 'MAC-adres', cls: 'c-mono', cell: (r, d) => cellOf(r.mac, 'mono ' + toneOf(mark(d, 'mac', r.id, 'warn'))) },
+    { key: 'serial', label: 'Serienummer', cls: 'c-mono', cell: (r, d) => copyCell(r.serial, 'mono ' + toneOf(mark(d, 'serial', r.id, 'err')), 'Serienummer') },
+    { key: 'ip', label: 'IP-adres', sort: 'ip', cls: 'c-mono', cell: (r, d) => ipCell(r.ip, 'mono ' + toneOf(mark(d, 'ip', r.id, 'warn'))) },
+    { key: 'mac', label: 'MAC-adres', cls: 'c-mono', cell: (r, d) => copyCell(r.mac, 'mono ' + toneOf(mark(d, 'mac', r.id, 'warn')), 'MAC-adres') },
     { key: 'patch', label: 'Patch', sort: 'patch', cls: 'c-mono', cell: (r, d) => cellOf(r.patch, 'mono ' + toneOf(mark(d, 'patch', r.id, 'err'))) },
-    { key: 'switch', label: 'Switch', cell: (r) => cellOf(join(r.switch, r.port && 'poort ' + r.port)) },
+    { key: 'switch', label: 'Switch', cell: (r, d) => cellOf(join(r.switch, r.port && 'poort ' + r.port), toneOf(mark(d, 'swport', r.id, 'warn'))) },
     { key: 'state', label: '', cls: 'c-state', cell: (r) => html`<${IssuePill} r=${r} />${r.notOurs ? html`<span class="pill small-pill tone-gray">Niet door ons</span>` : null}` },
   ],
   vlan: [
@@ -1008,10 +1052,14 @@ function RowsTab({ client, kind, rows, query, setQuery, onOpen }) {
 // ---- tabblad Patchlijst
 
 let usedOnly = false;
+// Dichtgeklapte patchlatten (ids), zolang de app open is.
+const panelsClosed = new Set();
 
 function PanelsTab({ rows, query, setQuery, onEdit, onPort }) {
   const [only, setOnlyState] = useState(usedOnly);
   const setOnly = (v) => { usedOnly = v; setOnlyState(v); };
+  const [, setTick] = useState(0);
+  const toggle = (id) => { if (panelsClosed.has(id)) panelsClosed.delete(id); else panelsClosed.add(id); setTick((n) => n + 1); };
   const panels = rows.filter((r) => r.kind === 'panel').sort((a, b) => collator.compare(a.prefix || '~', b.prefix || '~') || SORTS.panel[0].cmp(a, b));
   if (panels.length === 0) {
     return html`<div class="proj-empty"><${Icon} name="settings_ethernet" size=${32} /><span>Nog geen patchlatten</span></div>`;
@@ -1036,30 +1084,229 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort }) {
     </div>
     ${shown.length === 0 ? html`<p class="sub nothing center">Niets gevonden.</p>` : html`<div class="panel-grid">${shown.map(({ p, idx, devAt }) => {
       const used = p.ports.filter((_, i) => portUsed(p, i, links)).length;
-      return html`<div key=${p.id} class="card panel-card">
+      // Bij zoeken altijd open, anders zie je niet wat gevonden is.
+      const closed = !ws.length && panelsClosed.has(p.id);
+      return html`<div key=${p.id} class=${'card panel-card' + (closed ? ' closed' : '')}>
         <div class="panel-head">
-          <span class=${'lat-badge mono' + (p.prefix ? '' : ' none')}>${p.prefix || '?'}</span>
-          <div class="row-titles">
-            <div class="card-title">${panelName(p)}</div>
-            <div class="sub">${join(p.location, `${used}/${p.size} in gebruik`)}</div>
-          </div>
+          <button type="button" class="panel-toggle" aria-expanded=${!closed} onClick=${() => toggle(p.id)}>
+            <span class=${'lat-badge mono' + (p.prefix ? '' : ' none')}>${p.prefix || '?'}</span>
+            <span class="row-titles">
+              <span class="card-title">${panelName(p)}</span>
+              <span class="sub">${join(p.location, `${used}/${p.size} in gebruik`)}</span>
+            </span>
+            <${Icon} name="i_back" size=${20} cls="panel-chev" />
+          </button>
           <${IconButton} icon="i_edit" label="Patchlat wijzigen" onClick=${() => onEdit(p)} />
         </div>
-        ${!p.prefix && html`<button type="button" class="panel-warn small tone-text-orange" onClick=${() => onEdit(p)}>
+        ${!closed && !p.prefix && html`<button type="button" class="panel-warn small tone-text-orange" onClick=${() => onEdit(p)}>
           <${Icon} name="i_warning" size=${16} /><span>Geef een prefix (bv. A) om toestellen te koppelen.</span></button>`}
-        ${idx.length === 0 ? html`<div class="small faint panel-none">${only ? 'Nog geen poorten in gebruik.' : 'Niets gevonden.'}</div>`
+        ${closed ? null : idx.length === 0 ? html`<div class="small faint panel-none">${only ? 'Nog geen poorten in gebruik.' : 'Niets gevonden.'}</div>`
           : html`<div class="port-list" role="list">${idx.map((i) => {
             const x = p.ports[i];
             const d = devAt(i);
             const filled = portUsed(p, i, links);
+            // Links het poortnummer, ernaast het toestel en daaronder de omschrijving.
+            const what = d || x.device;
             return html`<button type="button" key=${i} role="listitem" class=${'port-row' + (filled ? '' : ' empty')} onClick=${() => onPort(p.id, i)}>
               <span class="port-n mono">${portLabel(p, i)}</span>
-              <span class="port-desc">${x.desc || (filled ? '' : '—')}</span>
-              <span class="port-dev">${d ? html`<span class="port-link"><${Icon} name=${deviceIcon(d)} size=${14} />${rowName(d)}</span>` : null}${d && x.device ? ' · ' : ''}${x.device}</span>
+              <span class="port-main">
+                ${what ? html`<span class="port-dev">${d ? html`<span class="port-link"><${Icon} name=${deviceIcon(d)} size=${15} />${rowName(d)}</span>` : null}${d && x.device ? ' · ' : ''}${x.device}</span>`
+                  : html`<span class="port-desc">${x.desc || '—'}</span>`}
+                ${what && x.desc && html`<span class="port-sub">${x.desc}</span>`}
+              </span>
             </button>`;
           })}</div>`}
       </div>`;
     })}</div>`}`;
+}
+
+// ---- tabblad Logins (versleuteld, zie vault.js)
+
+/** true zolang de logins ontgrendeld zijn; volgt ontgrendelen en vergrendelen. */
+function useVault() {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    const off = vault.onVault(() => setN((n) => n + 1));
+    vault.ready().then(() => setN((n) => n + 1));
+    return off;
+  }, []);
+  return vault.unlocked();
+}
+
+/** Ontsleutelde gegevens van [list] (Map id → { user, password, note } of null). */
+function useOpened(list, on) {
+  const [map, setMap] = useState(new Map());
+  const sig = list.map((r) => r.id + r.secret).join('|');
+  useEffect(() => {
+    if (!on) { setMap(new Map()); return; }
+    let live = true;
+    Promise.all(list.map(async (r) => [r.id, await vault.open(r.secret)])).then((pairs) => { if (live) setMap(new Map(pairs)); });
+    return () => { live = false; };
+  }, [sig, on]);
+  return map;
+}
+
+/** Alle versleutelde logins (van alle projecten), om een code te controleren. */
+const allSecrets = () => store.data.clientRows.filter((r) => r.kind === 'login' && !r.deletedAt && r.secret).map((r) => r.secret);
+
+/** Code ingeven om de logins te tonen; de eerste keer een nieuwe code kiezen (twee keer). */
+function UnlockCard() {
+  const first = allSecrets().length === 0;
+  const [codeIn, setCode] = useState('');
+  const [again, setAgain] = useState('');
+  const [remember, setRemember] = useState(true);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (codeIn.length < 6) { setErr('Minstens 6 tekens.'); return; }
+    if (first && codeIn !== again) { setErr('De twee codes zijn niet gelijk.'); return; }
+    setBusy(true);
+    const ok = await vault.unlock(codeIn, allSecrets(), remember);
+    setBusy(false);
+    if (!ok) setErr('Verkeerde code.');
+  };
+  const enter = (e) => { if (e.key === 'Enter') go(); };
+  return html`<${Card} cls="lock-card">
+    <div class="lock-head"><span class="lock-ic"><${Icon} name="lock" size=${24} /></span>
+      <div><div class="card-title">${first ? 'Code voor logins kiezen' : 'Logins vergrendeld'}</div>
+        <div class="sub">${first ? 'Logins worden versleuteld met deze code. Online staat niets leesbaar.' : 'Geef je code in.'}</div></div></div>
+    <label class="field"><span class="field-label">Code</span>
+      <input type="password" class="mono-in" value=${codeIn} autocomplete=${first ? 'new-password' : 'current-password'} onKeyDown=${enter}
+        onInput=${(e) => { setCode(e.currentTarget.value); setErr(''); }} /></label>
+    ${first && html`<label class="field"><span class="field-label">Code herhalen</span>
+      <input type="password" class="mono-in" value=${again} autocomplete="new-password" onKeyDown=${enter}
+        onInput=${(e) => { setAgain(e.currentTarget.value); setErr(''); }} /></label>`}
+    ${err && html`<span class="field-help tone-text-red" role="alert">${err}</span>`}
+    <div class="setting-row"><div><b>Onthouden op dit toestel</b></div><${Switch} checked=${remember} onChange=${setRemember} label="Onthouden op dit toestel" /></div>
+    ${first && html`<div class="small tone-text-orange">Vergeet je de code, dan kan niemand je logins nog lezen.</div>`}
+    <${Button} kind="primary" icon="i_check" onClick=${go} disabled=${busy}>${busy ? 'Even geduld…' : first ? 'Code instellen' : 'Ontgrendelen'}<//>
+  <//>`;
+}
+
+/** Waarde met kopieerknop; [secret]: verborgen tot je op het oog tikt. */
+function SecretValue({ value, label, secret }) {
+  const [show, setShow] = useState(false);
+  if (!value) return html`<span class="faint">–</span>`;
+  return html`<span class="t-copy sv">
+    <span class="mono">${secret && !show ? '••••••••' : value}</span>
+    ${secret && html`<button type="button" class="cp-btn on" title=${show ? 'Verbergen' : 'Tonen'} aria-label=${(show ? 'Verberg ' : 'Toon ') + label.toLowerCase()}
+      onClick=${(e) => { e.stopPropagation(); setShow(!show); }}><${Icon} name=${show ? 'visibility_off' : 'visibility'} size=${16} /></button>`}
+    <button type="button" class="cp-btn on" title="Kopiëren" aria-label=${label + ' kopiëren'} onClick=${(e) => { e.stopPropagation(); copyText(value, label + ' gekopieerd'); }}>
+      <${Icon} name="i_copy" size=${16} /></button>
+  </span>`;
+}
+
+const urlOf = (u) => (/^https?:\/\//i.test(u) ? u : 'http://' + u.trim());
+const UrlLink = ({ url }) => (url ? html`<a class="mono ip-link" href=${urlOf(url)} target="_blank" rel="noopener noreferrer" onClick=${(e) => e.stopPropagation()}>${url}</a>`
+  : html`<span class="faint">–</span>`);
+
+function LoginsTab({ rows, query, setQuery, onOpen }) {
+  const on = useVault();
+  const table = useTable();
+  const all = rows.filter((r) => r.kind === 'login').sort(SORTS.login[0].cmp);
+  const opened = useOpened(all, on);
+  if (!on) return html`<${UnlockCard} />`;
+  const ws = words(query);
+  const list = ws.length ? all.filter((r) => hit(ws, join(r.name, r.url, opened.get(r.id)?.user))) : all;
+  const bar = html`<div class="list-head cl-head">
+    <span class="sub">${list.length === all.length ? plural(all.length, 'login', 'logins') : `${list.length} van ${all.length}`}</span>
+    <${Button} kind="ghost" icon="lock" onClick=${() => { vault.lock(); toast('Logins vergrendeld'); }}>Vergrendelen<//>
+  </div>`;
+  if (!all.length) {
+    return html`${bar}<div class="proj-empty"><${Icon} name="key" size=${32} /><span>Nog geen logins</span></div>`;
+  }
+  const bad = (r) => opened.has(r.id) && opened.get(r.id) === null;
+  return html`
+    <${SearchField} value=${query} onInput=${setQuery} hint="Zoeken in logins" />
+    ${bar}
+    ${list.length === 0 ? html`<p class="sub nothing center">Niets gevonden.</p>`
+      : table ? html`<div class="card tbl-wrap"><table class="tbl tbl-login">
+        <thead><tr><th>Toestel of dienst</th><th>Adres</th><th>Gebruiker</th><th>Wachtwoord</th><th class="c-note">Opmerkingen</th></tr></thead>
+        <tbody>${list.map((r) => {
+          const x = opened.get(r.id);
+          return html`<tr key=${r.id} tabIndex="0" onClick=${() => onOpen(r)} onKeyDown=${(e) => { if (e.key === 'Enter') onOpen(r); }}>
+            <td><b>${r.name || 'Login'}</b></td><td><${UrlLink} url=${r.url} /></td>
+            ${bad(r) ? html`<td colspan="3" class="tone-text-red small">Niet te lezen met deze code.</td>` : html`
+              <td><${SecretValue} value=${x?.user} label="Gebruiker" /></td>
+              <td><${SecretValue} value=${x?.password} label="Wachtwoord" secret /></td>
+              <td class="c-note"><span class="small">${x?.note}</span></td>`}
+          </tr>`;
+        })}</tbody></table></div>`
+      : html`<div class="row-grid">${list.map((r) => {
+        const x = opened.get(r.id);
+        return html`<${Card} key=${r.id} cls="row-card login-card" onClick=${() => onOpen(r)}>
+          <div class="row-head"><span class="freq-badge"><${Icon} name="key" size=${20} /></span>
+            <div class="row-titles"><div class="card-title clamp2">${r.name || 'Login'}</div>${r.url && html`<div class="sub ellipsis"><${UrlLink} url=${r.url} /></div>`}</div></div>
+          ${bad(r) ? html`<div class="small tone-text-red">Niet te lezen met deze code.</div>` : html`<dl class="kv">
+            <div class="kv-row"><dt>Gebr.</dt><dd><${SecretValue} value=${x?.user} label="Gebruiker" /></dd></div>
+            <div class="kv-row"><dt>Wachtw.</dt><dd><${SecretValue} value=${x?.password} label="Wachtwoord" secret /></dd></div>
+          </dl>
+          ${x?.note && html`<div class="small faint clamp2 row-note">${x.note}</div>`}`}
+        <//>`;
+      })}</div>`}`;
+}
+
+/** Login maken of wijzigen; gebruiker, wachtwoord en opmerking worden versleuteld bewaard. */
+function LoginDialog({ clientId, row, onDismiss, onSaved }) {
+  const data = useData();
+  const on = useVault();
+  const [v, setV] = useState({ name: row?.name ?? '', url: row?.url ?? '', user: '', password: '', note: '' });
+  const [loaded, setLoaded] = useState(!row);
+  const [show, setShow] = useState(!row);
+  const [tried, setTried] = useState(false);
+  const set = (k) => (x) => setV((o) => ({ ...o, [k]: x }));
+  useEffect(() => {
+    if (!row || !on) return;
+    vault.open(row.secret).then((x) => { if (x) setV((o) => ({ ...o, ...x })); setLoaded(true); });
+  }, [on]);
+  useEffect(() => { if (!on) onDismiss(); }, [on]);
+  if (!on) return null;
+
+  const empty = !v.name.trim() && !v.url.trim() && !v.user.trim() && !v.password;
+  const save = async () => {
+    if (empty || !loaded) { setTried(true); return; }
+    const out = { name: v.name.trim(), url: v.url.trim(), secret: await vault.seal({ user: v.user.trim(), password: v.password, note: v.note.trim() }) };
+    if (row) { await store.editRow(row.id, out); onDismiss(); onSaved?.(row, false); } else { const x = await store.addRow(clientId, 'login', out); onDismiss(); onSaved?.(x, true); }
+  };
+  const remove = async () => {
+    onDismiss();
+    await store.deleteRows([row.id]);
+    toast('Login verwijderd', { label: 'Ongedaan maken', onClick: () => store.restoreRows([row.id]) });
+  };
+  const devNames = suggestionsFor(data, clientId, 'login', { suggest: 'devices' });
+  const F = (key, label, extra = {}) => ({ key, label, ...extra });
+  return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog" sticky>
+    <div class="dialog-body">
+      <div class="card-title">${row ? 'Login wijzigen' : 'Login toevoegen'}</div>
+      <div class="fgrid">
+        <${Field} f=${F('name', 'Toestel of dienst', { hint: 'bv. Crestron processor', wide: true })} value=${v.name} onInput=${set('name')} listId=${devNames.length ? 'dl-login' : null} />
+        <${Field} f=${F('url', 'Adres', { hint: 'bv. 192.168.1.20', mono: true, wide: true })} value=${v.url} onInput=${set('url')}
+          buttons=${v.url.trim() ? [{ icon: 'i_open', label: 'Openen', onClick: () => window.open(urlOf(v.url), '_blank', 'noopener') }] : []} />
+        <${Field} f=${F('user', 'Gebruiker', { mono: true, wide: true })} value=${v.user} onInput=${set('user')}
+          buttons=${v.user ? [{ icon: 'i_copy', label: 'Gebruiker kopiëren', onClick: () => copyText(v.user, 'Gebruiker gekopieerd') }] : []} />
+        <label class="field wide"><span class="field-label">Wachtwoord</span>
+          <span class="field-in has-btn n2">
+            <input type=${show ? 'text' : 'password'} class="mono-in" value=${v.password} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck=${false}
+              onInput=${(e) => set('password')(e.currentTarget.value)} />
+            <span class="field-btns">
+              <button type="button" class="field-btn" aria-label=${show ? 'Wachtwoord verbergen' : 'Wachtwoord tonen'} onClick=${(e) => { e.preventDefault(); setShow(!show); }}>
+                <${Icon} name=${show ? 'visibility_off' : 'visibility'} size=${20} /></button>
+              <button type="button" class="field-btn" aria-label="Wachtwoord kopiëren" onClick=${(e) => { e.preventDefault(); if (v.password) copyText(v.password, 'Wachtwoord gekopieerd'); }}>
+                <${Icon} name="i_copy" size=${20} /></button>
+            </span>
+          </span></label>
+        <${Field} f=${F('note', 'Opmerkingen', { multiline: true, wide: true })} value=${v.note} onInput=${set('note')} />
+      </div>
+      <div class="small faint lock-note"><${Icon} name="lock" size=${14} />Gebruiker, wachtwoord en opmerking worden versleuteld bewaard.</div>
+      ${tried && empty && html`<span class="field-help tone-text-red" role="alert">Vul minstens één veld in.</span>`}
+      <${Datalist} id="dl-login" options=${devNames} />
+      ${row && html`<div class="btn-row wrap dialog-extra"><${Button} kind="ghost" icon="i_delete" cls="danger-text" onClick=${remove}>Verwijderen<//></div>`}
+    </div>
+    <${DialogButtons}>
+      <${Button} onClick=${onDismiss}>Annuleren<//>
+      <${Button} kind="primary" onClick=${save}>Bewaren<//>
+    <//>
+  <//>`;
 }
 
 // ---- tabblad Overzicht
@@ -1134,6 +1381,7 @@ const TABS = [
   { key: 'device', label: 'Toestellen', icon: 'devices' },
   { key: 'panel', label: 'Patchlijst', icon: 'settings_ethernet' },
   { key: 'freq', label: 'Frequenties', icon: 'wifi_tethering' },
+  { key: 'login', label: 'Logins', icon: 'key' },
 ];
 // Per project het laatst gekozen tabblad en de zoektermen.
 const tabKept = new Map();
@@ -1173,11 +1421,15 @@ export function ClientScreen({ id }) {
   // Na een nieuwe regel: melding met "Nog een" (kopie zonder serienummer, IP…), om snel een reeks in te geven.
   const onSaved = (x, isNew) => {
     if (!isNew || !x) return;
-    if (x.kind === 'panel') { toast('Patchlat bewaard'); return; }
+    if (x.kind === 'panel' || x.kind === 'login') { toast(KINDS[x.kind].label + ' bewaard'); return; }
     toast(KINDS[x.kind].label + ' bewaard', { label: 'Nog een', onClick: () => setOpen({ kind: x.kind, copy: copyOf(x) }) });
   };
-  const add = () => (tab === 'overview' ? setEditing(true) : setOpen({ kind: tab }));
-  const addLabel = { overview: 'Gegevens wijzigen', vlan: 'VLAN toevoegen', device: 'Toestel toevoegen', panel: 'Patchlat toevoegen', freq: 'Frequentie toevoegen' }[tab];
+  const add = () => {
+    if (tab === 'overview') setEditing(true);
+    else if (tab === 'login' && !vault.unlocked()) toast('Ontgrendel eerst de logins');
+    else setOpen({ kind: tab });
+  };
+  const addLabel = { overview: 'Gegevens wijzigen', vlan: 'VLAN toevoegen', device: 'Toestel toevoegen', panel: 'Patchlat toevoegen', freq: 'Frequentie toevoegen', login: 'Login toevoegen' }[tab];
 
   return html`<div class="screen scr-client">
     <${TopBar} title=${c.name || 'Project'} onBack=${() => back('/projecten')}>
@@ -1201,6 +1453,7 @@ export function ClientScreen({ id }) {
         <${Icon} name="i_cloud_done" size=${16} /><span>${join(c.isp, c.wanIp && 'publiek IP ' + c.wanIp)}</span></div>`}
       ${(tab === 'vlan' || tab === 'device' || tab === 'freq') && html`<${RowsTab} key=${tab} client=${c} kind=${tab} rows=${rows}
         query=${query} setQuery=${setQuery} onOpen=${(r) => setOpen({ kind: r.kind, row: r })} />`}
+      ${tab === 'login' && html`<${LoginsTab} rows=${rows} query=${query} setQuery=${setQuery} onOpen=${(r) => setOpen({ kind: 'login', row: r })} />`}
       ${tab === 'panel' && html`<${PanelsTab} rows=${rows} query=${query} setQuery=${setQuery}
         onEdit=${(p) => setOpen({ kind: 'panel', row: p })} onPort=${(panelId, index) => setPort({ panelId, index })} />`}
     </main>
@@ -1208,7 +1461,8 @@ export function ClientScreen({ id }) {
       <${Button} kind=${tab === 'overview' ? 'secondary' : 'primary'} icon=${tab === 'overview' ? 'i_edit' : 'i_add'} cls="wide" onClick=${add}>${addLabel}<//>
     <//>
     ${editing && html`<${ClientDialog} client=${c} onDismiss=${() => setEditing(false)} onDeleted=${() => home('/projecten')} />`}
-    ${open && html`<${RowDialog} key=${(open.row?.id ?? 'new') + (open.copy ? 'c' : '')} clientId=${id} kind=${open.kind} row=${open.row}
+    ${open?.kind === 'login' && html`<${LoginDialog} key=${open.row?.id ?? 'new'} clientId=${id} row=${open.row} onDismiss=${() => setOpen(null)} onSaved=${onSaved} />`}
+    ${open && open.kind !== 'login' && html`<${RowDialog} key=${(open.row?.id ?? 'new') + (open.copy ? 'c' : '')} clientId=${id} kind=${open.kind} row=${open.row}
       copy=${open.copy} onDismiss=${() => setOpen(null)} onSaved=${onSaved}
       onCopy=${(copy) => setTimeout(() => setOpen({ kind: open.kind, copy }), 0)} />`}
     ${port && html`<${PortDialog} key=${port.panelId + port.index} clientId=${id} panelId=${port.panelId} index=${port.index} onDismiss=${() => setPort(null)} />`}
