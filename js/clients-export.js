@@ -3,7 +3,7 @@
 // of af te drukken. Enkel uitvoer: de app leest zo'n bestand niet in.
 import { zipSync, strToU8 } from '../lib/fflate.js';
 import { store } from './store.js';
-import { MARKETS, KINDS, CLIENT_GROUPS, SORTS, rowsOf, issueOf } from './clients.js';
+import { MARKETS, KINDS, CLIENT_GROUPS, SORTS, rowsOf, issueOf, patchMap, portLabel, panelName, rowName } from './clients.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]))
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
@@ -72,11 +72,17 @@ export function clientXlsx(c) {
     r.switch, r.port, r.switchLoc, r.phase, r.note, issueOf(r.issue)?.label ?? ''];
   const inv = [title(c.name + ' · Inventaris'), head(devLabels), ...sorted('device', rowsOf(d, c.id, 'device')).map(devRow)];
 
-  // Patchlijst: per patchlat een blok met alle poorten.
+  // Patchlijst: per patchlat een blok met alle poorten (A1, A2…) en het toestel op dat patchpunt.
   const patch = [title(c.name + ' · Patchlijst')];
-  for (const p of sorted('panel', rowsOf(d, c.id, 'panel'))) {
-    patch.push([], [{ v: [p.name || 'Patchlat', p.location].filter(Boolean).join(' · '), s: S.bold }], head(['Nummer', 'Omschrijving', 'Toestel']));
-    p.ports.forEach((x, i) => patch.push([String(i + 1), x.desc, x.device]));
+  const links = patchMap(rowsOf(d, c.id));
+  const panels = rowsOf(d, c.id, 'panel').sort((a, b) => (a.prefix || '~').localeCompare(b.prefix || '~') || SORTS.panel[0].cmp(a, b));
+  for (const p of panels) {
+    const name = p.prefix && p.name ? `Patchlat ${p.prefix} · ${p.name}` : panelName(p);
+    patch.push([], [{ v: [name, p.location].filter(Boolean).join(' · '), s: S.bold }], head(['Patchpunt', 'Omschrijving', 'Toestel']));
+    p.ports.forEach((x, i) => {
+      const dev = p.prefix ? links.get(portLabel(p, i)) : null;
+      patch.push([portLabel(p, i), x.desc, [dev && rowName(dev), x.device].filter(Boolean).join(' · ')]);
+    });
   }
 
   const fq = table('freq');
