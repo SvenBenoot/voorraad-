@@ -717,7 +717,7 @@ function PatchPicker({ panels, rows, value, self, start, onPick, onNew, onDismis
 /** Toestel op poort [i] van patchlat [p] (volgens zijn patchpunt), of null. */
 const deviceAt = (rows, p, i) => (p.prefix ? patchMap(rows).get(portLabel(p, i)) ?? null : null);
 
-function PortDialog({ clientId, panelId, index, onDismiss }) {
+function PortDialog({ clientId, panelId, index, onDismiss, onDevice }) {
   const data = useData();
   const p = data.clientRows.find((x) => x.id === panelId && !x.deletedAt);
   const startRows = () => rowsOf(store.data, clientId);
@@ -725,6 +725,8 @@ function PortDialog({ clientId, panelId, index, onDismiss }) {
   const [desc, setDesc] = useState(p?.ports[index]?.desc ?? '');
   const [dev, setDev] = useState(p?.ports[index]?.device ?? '');
   const [link, setLink] = useState(() => (p ? deviceAt(startRows(), p, index)?.id ?? '' : ''));
+  // Eerst enkel bekijken; pas na Wijzigen zijn de velden aan te passen.
+  const [edit, setEdit] = useState(false);
   useEffect(() => { if (!p) onDismiss(); }, [!p]);
   if (!p) return null;
 
@@ -751,7 +753,14 @@ function PortDialog({ clientId, panelId, index, onDismiss }) {
     setDev(cur?.ports[k]?.device ?? '');
     setLink(cur ? deviceAt(startRows(), cur, k)?.id ?? '' : '');
   };
-  const save = async () => { await commit(); onDismiss(); };
+  const save = async () => { await commit(); setEdit(false); };
+  const cancel = () => {
+    const cur = store.data.clientRows.find((x) => x.id === panelId);
+    setDesc(cur?.ports[i]?.desc ?? '');
+    setDev(cur?.ports[i]?.device ?? '');
+    setLink(cur ? deviceAt(startRows(), cur, i)?.id ?? '' : '');
+    setEdit(false);
+  };
 
   const rows = rowsOf(data, clientId);
   const devices = rows.filter((r) => r.kind === 'device').sort((a, b) => (!!a.patch - !!b.patch) || collator.compare(rowName(a), rowName(b)));
@@ -771,9 +780,16 @@ function PortDialog({ clientId, panelId, index, onDismiss }) {
           <${IconButton} icon="i_back" label="Volgende poort" cls=${'flip' + (i >= p.size - 1 ? ' off' : '')} onClick=${() => i < p.size - 1 && goTo(i + 1)} />
         </div>
       </div>
-      <${Field} f=${{ key: 'pdesc', label: 'Omschrijving', hint: 'bv. Vergaderzaal 1 · wand links', wide: true }} value=${desc} onInput=${setDesc}
-        listId=${descOpts.length ? 'dl-pdesc' : null} autoFocus=${!touch()} />
-      ${p.prefix ? html`<label class="field wide">
+      ${!edit && html`<div class="view-sec">
+        <${ViewRow} label="Omschrijving" value=${desc || '–'} />
+        ${linked ? html`<${ViewRow} label="Toestel">
+          <button type="button" class="port-link" onClick=${() => { onDismiss(); onDevice?.(linked); }}><${Icon} name=${deviceIcon(linked)} size=${16} />${rowName(linked)}</button><//>`
+          : !dev && html`<${ViewRow} label="Toestel" value="–" />`}
+        ${dev && html`<${ViewRow} label=${linked ? 'Ander toestel' : 'Toestel (niet in de inventaris)'} value=${dev} />`}
+      </div>`}
+      ${edit && html`<${Field} f=${{ key: 'pdesc', label: 'Omschrijving', hint: 'bv. Vergaderzaal 1 · wand links', wide: true }} value=${desc} onInput=${setDesc}
+        listId=${descOpts.length ? 'dl-pdesc' : null} autoFocus=${!touch()} />`}
+      ${!edit ? null : p.prefix ? html`<label class="field wide">
         <span class="field-label">Toestel uit de inventaris</span>
         <select class="field-select" value=${link} onChange=${(e) => setLink(e.currentTarget.value)}>
           <option value="">Geen</option>
@@ -781,16 +797,19 @@ function PortDialog({ clientId, panelId, index, onDismiss }) {
         </select>
         ${linked && linked.patch && patchKey(linked.patch) !== label && html`<span class="field-help tone-text-orange">Verhuist van ${linked.patch} naar ${label}.</span>`}
       </label>` : html`<div class="small tone-text-orange">Geef deze patchlat een prefix om toestellen te koppelen.</div>`}
-      ${(!link || dev) && html`<${Field} f=${{ key: 'pdev', label: link ? 'Ander toestel' : 'Toestel (niet in de inventaris)', wide: true }} value=${dev}
+      ${edit && (!link || dev) && html`<${Field} f=${{ key: 'pdev', label: link ? 'Ander toestel' : 'Toestel (niet in de inventaris)', wide: true }} value=${dev}
         onInput=${setDev} listId=${devOpts.length ? 'dl-pdev' : null} />`}
       <${Datalist} id="dl-pdesc" options=${descOpts} />
       <${Datalist} id="dl-pdev" options=${devOpts} />
-      ${(desc || dev || link) && html`<${Button} kind="ghost" icon="i_close" cls="align-start" onClick=${() => { setDesc(''); setDev(''); setLink(''); }}>Leegmaken<//>`}
+      ${edit && (desc || dev || link) && html`<${Button} kind="ghost" icon="i_close" cls="align-start" onClick=${() => { setDesc(''); setDev(''); setLink(''); }}>Leegmaken<//>`}
     </div>
-    <${DialogButtons}>
-      <${Button} onClick=${onDismiss}>Annuleren<//>
+    ${edit ? html`<${DialogButtons}>
+      <${Button} onClick=${cancel}>Annuleren<//>
       <${Button} kind="primary" onClick=${save}>Bewaren<//>
-    <//>
+    <//>` : html`<${DialogButtons}>
+      <${Button} onClick=${onDismiss}>Sluiten<//>
+      <${Button} kind="primary" icon="i_edit" onClick=${() => setEdit(true)}>Wijzigen<//>
+    <//>`}
   <//>`;
 }
 
@@ -1165,14 +1184,13 @@ function UnlockCard() {
   const first = allSecrets().length === 0;
   const [codeIn, setCode] = useState('');
   const [again, setAgain] = useState('');
-  const [remember, setRemember] = useState(true);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const go = async () => {
     if (codeIn.length < 6) { setErr('Minstens 6 tekens.'); return; }
     if (first && codeIn !== again) { setErr('De twee codes zijn niet gelijk.'); return; }
     setBusy(true);
-    const ok = await vault.unlock(codeIn, allSecrets(), remember);
+    const ok = await vault.unlock(codeIn, allSecrets());
     setBusy(false);
     if (!ok) setErr('Verkeerde code.');
   };
@@ -1188,7 +1206,7 @@ function UnlockCard() {
       <input type="password" class="mono-in" value=${again} autocomplete="new-password" onKeyDown=${enter}
         onInput=${(e) => { setAgain(e.currentTarget.value); setErr(''); }} /></label>`}
     ${err && html`<span class="field-help tone-text-red" role="alert">${err}</span>`}
-    <div class="setting-row"><div><b>Onthouden op dit toestel</b></div><${Switch} checked=${remember} onChange=${setRemember} label="Onthouden op dit toestel" /></div>
+    <div class="small faint">Vergrendelt vanzelf als je de app een minuut verlaat.</div>
     ${first && html`<div class="small tone-text-orange">Vergeet je de code, dan kan niemand je logins nog lezen.</div>`}
     <${Button} kind="primary" icon="i_check" onClick=${go} disabled=${busy}>${busy ? 'Even geduld…' : first ? 'Code instellen' : 'Ontgrendelen'}<//>
   <//>`;
@@ -1320,6 +1338,135 @@ function LoginDialog({ clientId, row, onDismiss, onSaved }) {
   <//>`;
 }
 
+// ---- detail bekijken (enkel lezen), met Wijzigen om aan te passen
+
+/** Eén gegeven in het overzicht: label boven, grote waarde eronder, knoppen rechts. */
+function ViewRow({ label, value, mono, note, tone, actions = [], children }) {
+  return html`<div class="vrow">
+    <div class="vrow-main">
+      <span class="vrow-l">${label}</span>
+      <span class=${'vrow-v' + (mono ? ' mono' : '') + (tone ? ' tone-text-' + tone : '')}>${children ?? value}</span>
+      ${note && html`<span class=${'vrow-n' + (note.tone ? ' tone-text-' + note.tone : '')}>${note.text ?? note}</span>`}
+    </div>
+    ${actions.filter(Boolean).map((a) => html`<${IconButton} key=${a.icon} icon=${a.icon} label=${a.label} onClick=${a.onClick} />`)}
+  </div>`;
+}
+
+// Velden die je vaak elders nodig hebt: met een kopieerknop.
+const COPY_KEYS = new Set(['serial', 'ip', 'mac', 'ipRange', 'subnet', 'gateway', 'ssid', 'url', 'freq']);
+const copyAct = (v, label) => v && { icon: 'i_copy', label: label + ' kopiëren', onClick: () => copyText(v, label + ' gekopieerd') };
+
+/** Wachtwoord: verborgen tot je op het oog tikt. */
+function SecretRow({ label, value }) {
+  const [show, setShow] = useState(false);
+  return html`<${ViewRow} label=${label} mono actions=${[
+    { icon: show ? 'visibility_off' : 'visibility', label: show ? 'Verbergen' : 'Tonen', onClick: () => setShow(!show) },
+    copyAct(value, label)]}>${show ? value : '••••••••'}<//>`;
+}
+
+/**
+ * Overzicht van een toestel, VLAN, frequentie of login. Niets is hier te wijzigen (zo pas je niets per ongeluk aan);
+ * daarvoor dient de knop Wijzigen.
+ */
+function RowView({ clientId, id, onEdit, onDismiss }) {
+  const data = useData();
+  const on = useVault();
+  const r = data.clientRows.find((x) => x.id === id && !x.deletedAt);
+  const locked = r?.kind === 'login' && !on;
+  const [secret, setSecret] = useState(null);
+  useEffect(() => { if (!r || locked) onDismiss(); }, [!r, locked]);
+  useEffect(() => { if (r?.kind === 'login' && !locked) vault.open(r.secret).then(setSecret); }, [r?.secret, locked]);
+  if (!r || locked) return null;
+  const K = KINDS[r.kind];
+  const rows = rowsOf(data, clientId);
+  const dups = duplicates(rows.filter((x) => x.kind === r.kind), r.kind);
+  const other = (key) => findSame(rows, r.kind, key, r[key], r.id);
+  const what = join(r.brand, r.model);
+
+  // Kop: icoon of badge, titel en ondertitel.
+  let badge = html`<span class="view-ic"><${Icon} name=${K.icon} size=${28} /></span>`;
+  let title = rowName(r);
+  let sub = '';
+  if (r.kind === 'device') {
+    badge = html`<span class="view-ic"><${Icon} name=${deviceIcon(r)} size=${28} /></span>`;
+    title = r.zone || what || r.room || 'Toestel';
+    sub = join(r.zone && what, r.system);
+  } else if (r.kind === 'vlan') {
+    badge = html`<span class="view-ic mono">${r.vlanId || '–'}</span>`;
+    title = r.name || 'VLAN';
+    sub = r.vlanId ? 'VLAN ' + r.vlanId : '';
+  } else if (r.kind === 'freq') {
+    title = r.freq ? r.freq + ' MHz' : 'Frequentie';
+    sub = join(what, r.room);
+  } else if (r.kind === 'login') {
+    title = r.name || 'Login';
+  }
+
+  const issue = issueOf(r.issue);
+  const pills = r.kind === 'device' ? [
+    issue && html`<${IssuePill} r=${r} />`,
+    r.notOurs && html`<span class="pill small-pill tone-gray">Niet door ons geleverd</span>`,
+  ].filter(Boolean) : [];
+
+  // Waarde van een veld met de knoppen en opmerkingen die erbij horen.
+  const fieldRow = (f) => {
+    const v = String(r[f.key] ?? '').trim();
+    if (!v) return null;
+    const actions = [];
+    let note = null;
+    let tone = '';
+    if (f.unique && dups[f.key]?.has(r.id)) { tone = 'red'; note = { text: `Ook bij ${rowName(other(f.key))}.`, tone: 'red' }; }
+    else if (f.warn && dups[f.key]?.has(r.id)) { tone = 'orange'; note = { text: `Ook bij ${rowName(other(f.key))}.`, tone: 'orange' }; }
+    if ((f.key === 'ip' && r.kind === 'device') || f.key === 'url') {
+      if (f.key === 'url' || isIp(v)) actions.push({ icon: 'i_open', label: 'Webpagina openen', onClick: () => window.open(f.key === 'url' ? urlOf(v) : 'http://' + v, '_blank', 'noopener') });
+      if (r.kind === 'device' && isIp(v) && !note) {
+        const vlan = rows.find((x) => x.kind === 'vlan' && isCidr(x.ipRange) && x.ipRange.includes('/') && inRange(v, x.ipRange));
+        if (vlan) note = rowName(vlan);
+      }
+    }
+    if (COPY_KEYS.has(f.key)) actions.push(copyAct(v, f.label));
+    if (f.key === 'patch' && !note) {
+      const p = parsePatch(v);
+      const lat = p && rows.find((x) => x.kind === 'panel' && x.prefix === p.prefix);
+      if (lat) note = join('Patchlat ' + lat.prefix, lat.name, lat.location, lat.ports[p.n - 1]?.desc);
+    }
+    if (f.key === 'port' && r.kind === 'device' && dups.swport?.has(r.id)) note = { text: `Zelfde switch en poort als ${rowName(sameSwitchPort(rows, r, r.id))}.`, tone: 'orange' };
+    return html`<${ViewRow} key=${f.key} label=${f.label} value=${v} mono=${f.mono} tone=${tone} note=${note} actions=${actions} />`;
+  };
+
+  const sections = K.groups.map((g) => {
+    const items = g.fields.map(fieldRow).filter(Boolean);
+    if (r.kind === 'device' && g.title === 'Hardware' && r.system) items.splice(2, 0, html`<${ViewRow} key="system" label="Systeem" value=${r.system} />`);
+    return { title: g.title, items };
+  });
+  if (r.kind === 'login') {
+    sections.push({ title: 'Toegang', items: secret === null ? [html`<div key="x" class="small faint">Even geduld…</div>`] : [
+      secret.user && html`<${ViewRow} key="user" label="Gebruiker" value=${secret.user} mono actions=${[copyAct(secret.user, 'Gebruiker')]} />`,
+      secret.password && html`<${SecretRow} key="pw" label="Wachtwoord" value=${secret.password} />`,
+      secret.note && html`<${ViewRow} key="note" label="Opmerkingen"><span class="pre">${secret.note}</span><//>`,
+    ].filter(Boolean) });
+  }
+  const shown = sections.filter((s) => s.items.length);
+
+  return html`<${Dialog} onDismiss=${onDismiss} cls="view-dialog">
+    <div class="dialog-body">
+      <div class="view-head">${badge}
+        <div class="view-titles"><div class="view-title">${title}</div>${sub && html`<div class="sub">${sub}</div>`}</div>
+      </div>
+      ${pills.length > 0 && html`<div class="chips">${pills}</div>`}
+      ${shown.length === 0 ? html`<div class="sub">Nog niets ingevuld.</div>` : html`<div class="view-grid">${shown.map((s) => html`<section key=${s.title} class="view-sec">
+        ${(shown.length > 1 || K.groups.length > 1) && html`<div class="fgroup-title">${s.title}</div>`}
+        ${s.items}
+      </section>`)}</div>`}
+      <div class="small faint">Gewijzigd ${fmtDate(r.updatedAt)}</div>
+    </div>
+    <${DialogButtons}>
+      <${Button} onClick=${onDismiss}>Sluiten<//>
+      <${Button} kind="primary" icon="i_edit" onClick=${() => onEdit(r)}>Wijzigen<//>
+    <//>
+  <//>`;
+}
+
 // ---- tabblad Overzicht
 
 function InfoRow({ label, children }) {
@@ -1407,6 +1554,7 @@ export function ClientScreen({ id }) {
   const [port, setPort] = useState(null); // { panelId, index }
   const [sharing, setSharing] = useState(false);
   const [flash, setFlash] = useState(null); // id van een toestel om aan te wijzen
+  const [viewing, setViewing] = useState(null); // id van een regel die je bekijkt (enkel lezen)
 
   const c = data.clients.find((x) => x.id === id && !x.deletedAt);
   if (!c) {
@@ -1442,7 +1590,11 @@ export function ClientScreen({ id }) {
   };
 
   // Na een nieuwe regel: melding met "Nog een" (kopie zonder serienummer, IP…), om snel een reeks in te geven.
+  // Wijzigen geannuleerd: terug naar het overzicht waar je vandaan kwam.
+  const closeEdit = () => { const o = open; setOpen(null); if (o?.fromView && o.row) setViewing(o.row.id); };
   const onSaved = (x, isNew) => {
+    // Na wijzigen terug naar het overzicht van die regel (behalve bij een patchlat).
+    if (!isNew && x && x.kind !== 'panel') { setViewing(x.id); return; }
     if (!isNew || !x) return;
     if (x.kind === 'panel' || x.kind === 'login') { toast(KINDS[x.kind].label + ' bewaard'); return; }
     toast(KINDS[x.kind].label + ' bewaard', { label: 'Nog een', onClick: () => setOpen({ kind: x.kind, copy: copyOf(x) }) });
@@ -1475,8 +1627,8 @@ export function ClientScreen({ id }) {
       ${tab === 'vlan' && (c.isp || c.wanIp) && html`<div class="net-sum small">
         <${Icon} name="i_cloud_done" size=${16} /><span>${join(c.isp, c.wanIp && 'publiek IP ' + c.wanIp)}</span></div>`}
       ${(tab === 'vlan' || tab === 'device' || tab === 'freq') && html`<${RowsTab} key=${tab} client=${c} kind=${tab} rows=${rows}
-        query=${query} setQuery=${setQuery} onOpen=${(r) => setOpen({ kind: r.kind, row: r })} flash=${tab === 'device' ? flash : null} onFlashed=${() => setFlash(null)} />`}
-      ${tab === 'login' && html`<${LoginsTab} rows=${rows} query=${query} setQuery=${setQuery} onOpen=${(r) => setOpen({ kind: 'login', row: r })} />`}
+        query=${query} setQuery=${setQuery} onOpen=${(r) => setViewing(r.id)} flash=${tab === 'device' ? flash : null} onFlashed=${() => setFlash(null)} />`}
+      ${tab === 'login' && html`<${LoginsTab} rows=${rows} query=${query} setQuery=${setQuery} onOpen=${(r) => setViewing(r.id)} />`}
       ${tab === 'panel' && html`<${PanelsTab} rows=${rows} query=${query} setQuery=${setQuery}
         onEdit=${(p) => setOpen({ kind: 'panel', row: p })} onPort=${(panelId, index) => setPort({ panelId, index })} onDevice=${showDevice} />`}
     </main>
@@ -1484,11 +1636,13 @@ export function ClientScreen({ id }) {
       <${Button} kind=${tab === 'overview' ? 'secondary' : 'primary'} icon=${tab === 'overview' ? 'i_edit' : 'i_add'} cls="wide" onClick=${add}>${addLabel}<//>
     <//>
     ${editing && html`<${ClientDialog} client=${c} onDismiss=${() => setEditing(false)} onDeleted=${() => home('/projecten')} />`}
-    ${open?.kind === 'login' && html`<${LoginDialog} key=${open.row?.id ?? 'new'} clientId=${id} row=${open.row} onDismiss=${() => setOpen(null)} onSaved=${onSaved} />`}
+    ${viewing && html`<${RowView} key=${viewing} clientId=${id} id=${viewing} onDismiss=${() => setViewing(null)}
+      onEdit=${(r) => { setViewing(null); setOpen({ kind: r.kind, row: r, fromView: true }); }} />`}
+    ${open?.kind === 'login' && html`<${LoginDialog} key=${open.row?.id ?? 'new'} clientId=${id} row=${open.row} onDismiss=${closeEdit} onSaved=${onSaved} />`}
     ${open && open.kind !== 'login' && html`<${RowDialog} key=${(open.row?.id ?? 'new') + (open.copy ? 'c' : '')} clientId=${id} kind=${open.kind} row=${open.row}
-      copy=${open.copy} onDismiss=${() => setOpen(null)} onSaved=${onSaved}
-      onCopy=${(copy) => setTimeout(() => setOpen({ kind: open.kind, copy }), 0)} />`}
-    ${port && html`<${PortDialog} key=${port.panelId + port.index} clientId=${id} panelId=${port.panelId} index=${port.index} onDismiss=${() => setPort(null)} />`}
+      copy=${open.copy} onDismiss=${closeEdit} onSaved=${onSaved}
+      onCopy=${(copy) => setTimeout(() => { setViewing(null); setOpen({ kind: open.kind, copy }); }, 0)} />`}
+    ${port && html`<${PortDialog} key=${port.panelId + port.index} clientId=${id} panelId=${port.panelId} index=${port.index} onDismiss=${() => setPort(null)} onDevice=${showDevice} />`}
     ${sharing && html`<${ShareDialog} make=${async () => clientXlsx(c)} icon="i_table" title="Excel klaar"
       text="Alle tabbladen van dit project in één bestand." button="Delen…" onDismiss=${() => setSharing(false)}
       onShared=${(res) => { if (res === 'downloaded') toast('Excel gedownload'); }} />`}

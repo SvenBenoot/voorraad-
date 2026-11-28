@@ -19,6 +19,7 @@
 //   voorraad/data/photos/{id}      foto's bij notities, enkel in 1.21.0; wordt leeggemaakt (dropOldPhotos)
 // Wie erin mag, staat in de Firestore-regels (enkel Svens e-mailadres).
 import { localStore } from './storage.js';
+import { lock as lockLogins } from './vault.js';
 import { normClient, normRow } from './clients.js';
 import { store, normalize, normProject, normNote, normDevice, normSketch, prefs, setSyncer, OTHER, MAX_MOVEMENTS, TRASH_DAYS } from './store.js';
 
@@ -607,8 +608,8 @@ export const cloud = {
     waitingSince = null;
     prefs.set({ cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, projectsAt: 0, projectsFullAt: 0, notesAt: 0, notesFullAt: 0, devicesAt: 0, devicesFullAt: 0, sketchesAt: 0, sketchesFullAt: 0, clientsAt: 0, clientsFullAt: 0, clientRowsAt: 0, clientRowsFullAt: 0, cloudDirty: false });
     setStatus({ state: 'off', pending: false, error: '' });
-    // Onthouden sleutel van de logins (vault.js) vergeten: na uitloggen opnieuw de code vragen.
-    try { localStorage.removeItem('voorraad-loginsleutel'); } catch { /* niets te wissen */ }
+    // Logins (vault.js) vergrendelen: na uitloggen opnieuw de code vragen.
+    lockLogins();
     try { await fb?.A.signOut(fb.auth); } catch { /* niet erg */ }
   },
 };

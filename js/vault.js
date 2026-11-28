@@ -4,9 +4,11 @@
 // de code zelf gaat nooit online. Wie de code vergeet, kan de logins niet meer lezen.
 // Vorm van een versleutelde waarde: "v1.<salt>.<iv>.<data>" (base64). Alle logins delen dezelfde salt, zodat de
 // sleutel maar één keer berekend moet worden.
+// De sleutel staat enkel in het geheugen: wie de app verlaat, vergrendelt de logins (na een minuut, zodat je een
+// gekopieerd wachtwoord nog in een andere app kunt plakken). Sinds 1.31; daarvoor kon je de sleutel onthouden.
 
 const ITER = 250000;
-const REMEMBER = 'voorraad-loginsleutel';
+const AWAY_MS = 60 * 1000;
 const te = new TextEncoder();
 const td = new TextDecoder();
 const b64 = (u8) => btoa(String.fromCharCode(...u8));
@@ -21,21 +23,29 @@ const emit = () => listeners.forEach((f) => f());
 /** Volg ontgrendelen en vergrendelen (geeft een functie terug om te stoppen). */
 export function onVault(f) { listeners.add(f); return () => listeners.delete(f); }
 
-// Een onthouden sleutel (op dit toestel) meteen inladen.
-const restored = (async () => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(REMEMBER) ?? 'null');
-    if (!saved) return;
-    for (const [salt, raw] of Object.entries(saved)) {
-      keys.set(salt, await crypto.subtle.importKey('raw', unb64(raw), 'AES-GCM', false, ['encrypt', 'decrypt']));
-    }
-    emit();
-  } catch { /* geen of ongeldige sleutel: gewoon vergrendeld */ }
-})();
-export const ready = () => restored;
+// Een sleutel die 1.30 op het toestel bewaarde ("onthouden"): weg ermee.
+try { localStorage.removeItem('voorraad-loginsleutel'); } catch { /* niets te wissen */ }
 
+// App verlaten (ander venster, beginscherm, scherm uit): na AWAY_MS vergrendelen. De timer kan stilvallen zolang de
+// app op de achtergrond staat, daarom ook bij terugkomen de tijd nakijken.
+let awaySince = 0;
+let awayTimer = null;
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      awaySince = Date.now();
+      clearTimeout(awayTimer);
+      if (keys.size) awayTimer = setTimeout(() => lock(), AWAY_MS);
+    } else {
+      clearTimeout(awayTimer);
+      if (awaySince && Date.now() - awaySince >= AWAY_MS && keys.size) lock();
+      awaySince = 0;
+    }
+  });
+}
+
+export const ready = () => Promise.resolve();
 export const unlocked = () => keys.size > 0;
-export const remembered = () => { try { return !!localStorage.getItem(REMEMBER); } catch { return false; } };
 
 const saltOf = (secret) => (typeof secret === 'string' && secret.startsWith('v1.') ? secret.split('.')[1] : null);
 
@@ -53,14 +63,14 @@ async function decryptWith(key, secret) {
 
 /**
  * Ontgrendelen met [c]. [secrets] = versleutelde waarden die al bestaan (om de code te controleren).
- * Geeft true als de code klopt (of als er nog geen logins zijn). [remember]: sleutel op dit toestel bewaren.
+ * Geeft true als de code klopt (of als er nog geen logins zijn).
  */
-export async function unlock(c, secrets, remember) {
+export async function unlock(c, secrets) {
   const salts = [...new Set(secrets.map(saltOf).filter(Boolean))];
   if (!salts.length) salts.push(b64(crypto.getRandomValues(new Uint8Array(16))));
   const found = new Map();
   for (const salt of salts) {
-    const key = await derive(c, salt, true);
+    const key = await derive(c, salt, false);
     const sample = secrets.find((x) => saltOf(x) === salt);
     if (sample) {
       try { await decryptWith(key, sample); } catch { return false; }
@@ -69,24 +79,17 @@ export async function unlock(c, secrets, remember) {
   }
   code = c;
   keys.clear();
-  const store = {};
-  for (const [salt, key] of found) {
-    store[salt] = b64(new Uint8Array(await crypto.subtle.exportKey('raw', key)));
-    keys.set(salt, await crypto.subtle.importKey('raw', unb64(store[salt]), 'AES-GCM', false, ['encrypt', 'decrypt']));
-  }
-  try {
-    if (remember) localStorage.setItem(REMEMBER, JSON.stringify(store)); else localStorage.removeItem(REMEMBER);
-  } catch { /* geen opslag: enkel zolang de app open is */ }
+  for (const [salt, key] of found) keys.set(salt, key);
   emit();
   return true;
 }
 
-/** Vergrendelen: sleutel en ontsleutelde waarden vergeten (ook op dit toestel). */
+/** Vergrendelen: code, sleutel en ontsleutelde waarden vergeten. */
 export function lock() {
+  clearTimeout(awayTimer);
   code = null;
   keys.clear();
   opened.clear();
-  try { localStorage.removeItem(REMEMBER); } catch { /* niets te wissen */ }
   emit();
 }
 
