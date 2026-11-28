@@ -31,7 +31,7 @@ export function SketchScreen({ id }) {
   if (!sketch) {
     return html`<div class="screen">
       <header class="bar"><div class="bar-row bar-row-back">
-        <${IconButton} icon="i_back" label="Terug" onClick=${() => back('/projecten')} />
+        <${IconButton} icon="i_back" label="Terug" onClick=${() => back('/taken')} />
         <span class="bar-title">Schets</span>
       </div><div class="brand-strip"></div></header>
       <main class="content"><${EmptyState} icon="i_pen" title="Schets niet gevonden" text="Ze is misschien verwijderd." /></main>
@@ -292,7 +292,7 @@ function Editor({ sketch }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const leave = () => { flush(); back(`/project/${sketch.projectId}`); };
+  const leave = () => { flush(); back(`/lijst/${sketch.projectId}`); };
   const tool = tools.tool;
   const color = tool === 'e' ? null : tools.color[tool];
   const pickColor = (c) => setTools({ color: { ...tools.color, [tool === 'e' ? 'p' : tool]: c }, tool: tool === 'e' ? 'p' : tool });
@@ -351,7 +351,7 @@ function Editor({ sketch }) {
         setMenu(false);
         flush();
         await store.deleteSketch(id);
-        back(`/project/${sketch.projectId}`);
+        back(`/lijst/${sketch.projectId}`);
         toast('Schets verwijderd', { label: 'Ongedaan maken', onClick: () => store.restoreSketch(id) });
       }} />`}
     ${askClear && html`<${ConfirmDialog} kind="danger" icon="i_delete" title="Blad wissen?" text="Je kan het nog ongedaan maken."

@@ -1,5 +1,5 @@
-// ---- Projecten
-// Lijst met projecten (zoeken in projecten én notities, filter Actief/Afgerond/Alles), de verwijderde projecten
+// ---- Taken (tot 1.27 heette dit onderdeel Projecten; in de code en de gegevens heet een lijst nog 'project')
+// Overzicht van de lijsten (zoeken in lijsten én notities, filter Actief/Afgerond/Alles), de verwijderde lijsten
 // (via Instellingen > Prullenmand) en het scherm van één
 // project met taken om af te vinken en notities. Op de pc dezelfde schermen, naast de zijbalk.
 import { html, useState } from '../../lib/preact-htm.js';
@@ -55,7 +55,7 @@ export function ProjectsScreen() {
   }), stats);
 
   const overdue = active.reduce((s, p) => s + stats.get(p.id).overdue, 0);
-  const open = (p) => go('/project/' + p.id);
+  const open = (p) => go('/lijst/' + p.id);
 
   const chips = html`<div class="chip-row">
     <${FilterChip} selected=${f === 'active'} onClick=${() => setFilter('active')}>Actief · ${active.length}<//>
@@ -63,9 +63,9 @@ export function ProjectsScreen() {
     <${FilterChip} selected=${f === 'all'} onClick=${() => setFilter('all')}>Alles · ${live.length}<//>
   </div>`;
 
-  const list = live.length === 0 ? html`<${EmptyState} icon="folder" title="Nog geen projecten"
-      text="Tik op + om een project te maken." />`
-    : shown.length === 0 ? html`<p class="sub nothing center">${words.length ? 'Niets gevonden.' : f === 'done' ? 'Nog geen afgeronde projecten.' : 'Geen actieve projecten.'}</p>`
+  const list = live.length === 0 ? html`<${EmptyState} icon="folder" title="Nog geen lijsten"
+      text="Tik op + om een lijst te maken." />`
+    : shown.length === 0 ? html`<p class="sub nothing center">${words.length ? 'Niets gevonden.' : f === 'done' ? 'Nog geen afgeronde lijsten.' : 'Geen actieve lijsten.'}</p>`
     : html`<div class="proj-grid">${shown.map((p) => html`<${ProjectCard} key=${p.id} project=${p} stats=${stats.get(p.id)}
         hit=${hits.get(p.id)} onClick=${() => open(p)} />`)}</div>`;
 
@@ -74,15 +74,15 @@ export function ProjectsScreen() {
     ${syncInfo && html`<${SyncDialog} onDismiss=${() => setSyncInfo(false)} />`}`;
 
   return html`<div class="screen scr-projects">
-    <${BrandBar} title="Projecten" many>
+    <${BrandBar} title="Taken" many>
       <${IconButton} icon="grid_view" label="Start" onClick=${toStart} />
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
-      <${IconButton} icon="i_add" label="Project toevoegen" size=${28} onClick=${() => setCreating(true)} />
+      <${IconButton} icon="i_add" label="Lijst toevoegen" size=${28} onClick=${() => setCreating(true)} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
     <//>
     <main class="content">
       ${live.length > 0 && html`
-        <${SearchField} value=${query} onInput=${setQuery} hint="Zoeken in projecten en notities" />
+        <${SearchField} value=${query} onInput=${setQuery} hint="Zoeken in lijsten en notities" />
         ${chips}`}
       ${overdue > 0 && html`<div class="banner tone-red">
         <span class="banner-icon"><${Icon} name="i_warning" size=${20} /></span>
@@ -91,7 +91,7 @@ export function ProjectsScreen() {
       ${list}
     </main>
     <${Footer}>
-      <${Button} kind="primary" icon="i_add" cls="wide" onClick=${() => setCreating(true)}>Nieuw project<//>
+      <${Button} kind="primary" icon="i_add" cls="wide" onClick=${() => setCreating(true)}>Nieuwe lijst<//>
     <//>
     ${dialogs}
   </div>`;
@@ -105,11 +105,11 @@ export function ProjectTrashScreen() {
   const stats = projectStats(data);
   const list = data.projects.filter((p) => p.deletedAt).sort((a, b) => b.deletedAt - a.deletedAt);
   return html`<div class="screen scr-trash">
-    <${TopBar} title="Verwijderde projecten" onBack=${() => back('/instellingen')}>
+    <${TopBar} title="Verwijderde lijsten" onBack=${() => back('/instellingen')}>
       ${list.length > 0 && html`<${IconButton} icon="i_delete" label="Alles wissen" onClick=${() => setAsk('all')} />`}
     <//>
     <main class="content">
-      ${list.length === 0 ? html`<${EmptyState} icon="i_delete" title="Geen verwijderde projecten" text="Verwijderde projecten blijven hier 30 dagen." />`
+      ${list.length === 0 ? html`<${EmptyState} icon="i_delete" title="Geen verwijderde lijsten" text="Verwijderde lijsten blijven hier 30 dagen." />`
         : html`<div class="proj-grid">${list.map((p) => html`<${Card} key=${p.id} cls=${'trash-card proj-card pc-' + p.color}>
           <div class="item-body">
             <div class="card-title clamp2">${p.name}</div>
@@ -122,7 +122,7 @@ export function ProjectTrashScreen() {
         <//>`)}</div>`}
     </main>
     ${ask && html`<${ConfirmDialog} kind="danger" icon="i_delete"
-      title=${ask === 'all' ? 'Alle verwijderde projecten wissen?' : ask.name + ' definitief wissen?'}
+      title=${ask === 'all' ? 'Alle verwijderde lijsten wissen?' : ask.name + ' definitief wissen?'}
       text="Met alle notities. Dit kan niet ongedaan gemaakt worden." confirmLabel="Wissen"
       onConfirm=${() => { const a = ask; setAsk(null); store.deleteProjectsForever(a === 'all' ? undefined : [a.id]); }}
       onDismiss=${() => setAsk(null)} />`}
@@ -149,10 +149,10 @@ export function ProjectScreen({ id }) {
   const p = data.projects.find((x) => x.id === id && !x.deletedAt);
   if (!p) {
     return html`<div class="screen">
-      <${TopBar} title="Project" onBack=${() => back('/projecten')} />
+      <${TopBar} title="Lijst" onBack=${() => back('/taken')} />
       <main class="content">
-        <${EmptyState} icon="folder" title="Project niet gevonden" text="Het is misschien verwijderd." />
-        <${Button} kind="primary" onClick=${() => home('/projecten')}>Naar projecten<//>
+        <${EmptyState} icon="folder" title="Lijst niet gevonden" text="Het is misschien verwijderd." />
+        <${Button} kind="primary" onClick=${() => home('/taken')}>Naar taken<//>
       </main>
     </div>`;
   }
@@ -172,7 +172,7 @@ export function ProjectScreen({ id }) {
   const pin = () => { store.editProject(id, { pinned: !p.pinned }); toast(p.pinned ? 'Losgemaakt' : 'Vastgezet bovenaan'); };
   const finish = () => {
     store.editProject(id, { done: !p.done });
-    toast(p.done ? 'Weer actief' : 'Project afgerond', { label: 'Ongedaan maken', onClick: () => store.editProject(id, { done: p.done }) });
+    toast(p.done ? 'Weer actief' : 'Lijst afgerond', { label: 'Ongedaan maken', onClick: () => store.editProject(id, { done: p.done }) });
   };
   const clearDone = () => trashNotes(all.filter((n) => n.task && n.done).map((n) => n.id), 'Afgevinkte taken verwijderd');
 
@@ -194,11 +194,11 @@ export function ProjectScreen({ id }) {
   const nothing = words.length > 0 && notes.length === 0 && sketches.length === 0 && html`<p class="sub nothing center">Niets gevonden.</p>`;
 
   const dialogs = html`
-    ${editing && html`<${ProjectDialog} project=${p} onDismiss=${() => setEditing(false)} onDeleted=${() => home('/projecten')} />`}
+    ${editing && html`<${ProjectDialog} project=${p} onDismiss=${() => setEditing(false)} onDeleted=${() => home('/taken')} />`}
     ${openNote && html`<${NoteDialog} key=${openNote.note?.id ?? 'new'} note=${openNote.note} projectId=${id} kind=${openNote.kind}
       onDismiss=${() => setOpenNote(null)} />`}
     ${askClear && html`<${ConfirmDialog} kind="danger" icon="i_delete" title="Afgevinkte taken verwijderen?"
-      text=${plural(totalDone, 'taak', 'taken') + ' verdwijnen uit dit project.'} confirmLabel="Verwijderen"
+      text=${plural(totalDone, 'taak', 'taken') + ' verdwijnen uit deze lijst.'} confirmLabel="Verwijderen"
       onConfirm=${() => { setAskClear(false); clearDone(); }} onDismiss=${() => setAskClear(false)} />`}`;
 
   // Gsm: rustig, in twee tabbladen. Bovenaan enkel de voortgang, onderaan altijd de knop Toevoegen.
@@ -208,10 +208,10 @@ export function ProjectScreen({ id }) {
   const setT = (v) => { tabs.set(id, v); setTab(v); };
   const doneShown = doneOpen || words.length > 0 ? done : done.slice(0, 3);
   return html`<div class="screen scr-project">
-    <${TopBar} title=${p.name} onBack=${() => back('/projecten')}>
+    <${TopBar} title=${p.name} onBack=${() => back('/taken')}>
       <${IconButton} icon="push_pin" label=${p.pinned ? 'Losmaken' : 'Vastzetten'} cls=${p.pinned ? 'accent' : 'faint'} onClick=${pin} />
       ${all.length > 0 && html`<${IconButton} icon="i_share" label="Delen" onClick=${() => shareProject(p, all)} />`}
-      <${IconButton} icon="i_edit" label="Project wijzigen" onClick=${() => setEditing(true)} />
+      <${IconButton} icon="i_edit" label="Lijst wijzigen" onClick=${() => setEditing(true)} />
     <//>
     <main class="content proj-m">
       ${(p.note || totalTasks > 0 || p.done) && html`<div class="proj-sum">
@@ -230,13 +230,13 @@ export function ProjectScreen({ id }) {
         <button type="button" role="tab" aria-selected=${t === 'sketches'} class=${t === 'sketches' ? 'on' : ''} onClick=${() => setT('sketches')}>
           Schetsen${allSketches.length > 0 && html`<b class="tab-n">${allSketches.length}</b>`}</button>
       </div>
-      ${all.length + allSketches.length > 8 && html`<${SearchField} value=${query} onInput=${setQuery} hint="Zoeken in dit project" />`}
+      ${all.length + allSketches.length > 8 && html`<${SearchField} value=${query} onInput=${setQuery} hint="Zoeken in deze lijst" />`}
       ${nothing}
 
       ${t === 'tasks' && html`
         ${tasks.length > 0 ? listOf(tasks) : words.length ? null : totalTasks ? html`<div class="all-done">
           <span class="all-done-icon"><${Icon} name="i_check" size=${22} /></span>
-          <div class="all-done-text"><b>Alles afgevinkt</b>${p.done ? html`<span>Project afgerond</span>` : null}</div>
+          <div class="all-done-text"><b>Alles afgevinkt</b>${p.done ? html`<span>Lijst afgerond</span>` : null}</div>
           ${!p.done && html`<${Button} cls="all-done-btn" onClick=${finish}>Afronden<//>`}
         </div>` : html`<div class="proj-empty"><${Icon} name="i_checklist" size=${32} /><span>Nog geen taken</span></div>`}
         ${done.length > 0 && html`<div class="done-head">

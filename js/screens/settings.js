@@ -93,12 +93,19 @@ export function SettingsScreen() {
   };
 
   const themes = [['SYSTEM', 'Volgens systeem'], ['LIGHT', 'Licht'], ['DARK', 'Donker']];
-  const starts = [['/start', 'Keuzescherm'], ['/', 'Inventaris'], ['/projecten', 'Projecten'], ['/afmetingen', 'Afmetingen']];
+  const starts = [['/start', 'Keuzescherm'], ['/', 'Inventaris'], ['/taken', 'Taken'], ['/projecten', 'Projecten'], ['/afmetingen', 'Afmetingen']];
   const units = [['mm', 'Millimeter'], ['cm', 'Centimeter']];
   const deletedDevices = data.devices.filter((x) => x.deletedAt).length;
   const projectSorts = [['RECENT', 'Laatst gewijzigd'], ['NAME', 'Naam']];
   const deletedProjects = data.projects.filter((x) => x.deletedAt).length;
-  const liveCount = (raw) => (raw.projects ?? []).filter((x) => x && !x.deletedAt).length;
+  const deletedClients = data.clients.filter((x) => x.deletedAt).length;
+  const liveCount = (list) => (list ?? []).filter((x) => x && !x.deletedAt).length;
+  // "12 artikels, 3 takenlijsten en 5 projecten" (projecten enkel als de kopie ze heeft, sinds 1.28).
+  const restoreSummary = (raw) => {
+    const parts = [plural(raw.items?.length ?? 0, 'artikel', 'artikels'), plural(liveCount(raw.projects), 'takenlijst', 'takenlijsten')];
+    if ('clients' in raw) parts.push(plural(liveCount(raw.clients), 'project', 'projecten'));
+    return parts.slice(0, -1).join(', ') + ' en ' + parts[parts.length - 1];
+  };
   const noItems = (what) => setNotice({ ok: false, title: 'Nog geen artikels', text: `Voeg eerst artikels toe, dan kan je ${what}.` });
 
   const onRestoreFile = async (e) => {
@@ -139,11 +146,11 @@ export function SettingsScreen() {
         </div>
       <//></section>
 
-      <section class="set-block"><${SectionHeader}>Projecten<//>
+      <section class="set-block"><${SectionHeader}>Taken<//>
       <${Card}>
         <div class="set-label">Sorteren</div>
         <div class="chip-row tight">${projectSorts.map(([k, l]) => html`<${FilterChip} selected=${p.projectSort === k} onClick=${() => prefs.set({ projectSort: k })}>${l}<//>`)}</div>
-        <p class="small faint">Vastgezette projecten staan altijd bovenaan.</p>
+        <p class="small faint">Vastgezette lijsten staan altijd bovenaan.</p>
       <//></section>
 
       <section class="set-block"><${SectionHeader}>Afmetingen<//>
@@ -186,9 +193,13 @@ export function SettingsScreen() {
         <div class="card-title">Verwijderde artikels</div>
         <p class="small faint">${data.trash.length ? plural(data.trash.length, 'artikel', 'artikels') + ' · 30 dagen bewaard' : 'Leeg'}</p>
       <//>
+      <${Card} onClick=${() => go('/verwijderde-lijsten')}>
+        <div class="card-title">Verwijderde takenlijsten</div>
+        <p class="small faint">${deletedProjects ? plural(deletedProjects, 'lijst', 'lijsten') + ' · 30 dagen bewaard' : 'Leeg'}</p>
+      <//>
       <${Card} onClick=${() => go('/verwijderde-projecten')}>
         <div class="card-title">Verwijderde projecten</div>
-        <p class="small faint">${deletedProjects ? plural(deletedProjects, 'project', 'projecten') + ' · 30 dagen bewaard' : 'Leeg'}</p>
+        <p class="small faint">${deletedClients ? plural(deletedClients, 'project', 'projecten') + ' · 30 dagen bewaard' : 'Leeg'}</p>
       <//>
       <${Card} onClick=${() => go('/verwijderde-afmetingen')}>
         <div class="card-title">Verwijderde toestellen</div>
@@ -198,7 +209,7 @@ export function SettingsScreen() {
       <section class="set-block"><${SectionHeader}>Reservekopie<//>
       <${Card}>
         <div class="card-title">Kopie als bestand</div>
-        <p class="sub">Artikels, projecten, afmetingen en instellingen in één bestand.</p>
+        <p class="sub">Artikels, taken, projecten, afmetingen en instellingen in één bestand.</p>
         <p class="small faint">${p.lastBackup ? 'Laatste kopie: ' + fmtDate(p.lastBackup) : 'Nog geen kopie gemaakt.'}</p>
         <div class="btn-row wrap">
           <${Button} kind="primary" icon="i_backup" onClick=${() => setShare('backup')}>Reservekopie maken…<//>
@@ -224,17 +235,18 @@ export function SettingsScreen() {
 
     ${restore && html`<${ConfirmDialog} kind="danger" icon="i_restore" title="Reservekopie terugzetten?"
       text=${'projects' in restore.raw
-        ? `Alles wordt vervangen door de kopie: ${plural(restore.raw.items?.length ?? 0, 'artikel', 'artikels')} en ${plural(liveCount(restore.raw), 'project', 'projecten')}. Dit kan niet ongedaan gemaakt worden.`
-        : `Je huidige artikels worden vervangen door de ${plural(restore.raw.items?.length ?? 0, 'artikel', 'artikels')} uit de kopie. Je projecten blijven staan. Dit kan niet ongedaan gemaakt worden.`}
+        ? `Alles wordt vervangen door de kopie: ${restoreSummary(restore.raw)}. Dit kan niet ongedaan gemaakt worden.`
+        : `Je huidige artikels worden vervangen door de ${plural(restore.raw.items?.length ?? 0, 'artikel', 'artikels')} uit de kopie. Je taken en projecten blijven staan. Dit kan niet ongedaan gemaakt worden.`}
       confirmLabel="Terugzetten" onConfirm=${async () => {
         const r = restore;
         setRestore(null);
         try {
           await store.replaceAll(r.raw);
+          // Een kopie van vóór 1.28 met "openen met Projecten" bedoelde wat nu Taken heet.
+          if (r.settings?.startAt === '/projecten' && !('clients' in r.raw)) r.settings.startAt = '/taken';
           if (r.settings) prefs.set(r.settings);
-          const n = store.data.projects.filter((x) => !x.deletedAt).length;
           setNotice({ ok: true, title: 'Reservekopie teruggezet', text: 'projects' in r.raw
-            ? `${plural(store.data.items.length, 'artikel', 'artikels')} en ${plural(n, 'project', 'projecten')} hersteld.`
+            ? restoreSummary(store.data) + ' hersteld.'
             : `${plural(store.data.items.length, 'artikel is', 'artikels zijn')} hersteld.` });
         } catch {
           setNotice({ ok: false, title: 'Terugzetten mislukt', text: 'Probeer opnieuw.' });

@@ -9,6 +9,8 @@ import { SyncButton, SyncDialog } from './cloud-card.js';
 import { go, home, toStart } from './router.js';
 import { projectStats, sortProjects, ProjectDialog } from './projects-ui.js';
 import { DeviceDialog } from './screens/devices.js';
+import { ClientDialog, clientStats } from './screens/clients.js';
+import { liveClients } from './clients.js';
 
 export { useDesktop } from './ui.js';
 
@@ -21,16 +23,18 @@ const NAV = [
   { path: '/aanvullen', icon: 'i_checklist', label: 'Aanvullen', match: ['aanvullen'], badge: true },
   { path: '/verbruik', icon: 'i_history', label: 'Verbruik', match: ['verbruik'] },
   { path: '/prullenmand', icon: 'i_delete', label: 'Prullenmand', match: ['prullenmand'] },
-  { path: '/instellingen', icon: 'i_settings', label: 'Instellingen', match: ['instellingen', 'verwijderde-projecten', 'verwijderde-afmetingen'] },
+  { path: '/instellingen', icon: 'i_settings', label: 'Instellingen', match: ['instellingen', 'verwijderde-lijsten', 'verwijderde-projecten', 'verwijderde-afmetingen'] },
 ];
 
-// Projecten: overzicht, dan de actieve projecten zelf (vastgezette eerst), zodat je snel wisselt.
-const PROJECT_PATHS = ['projecten', 'project'];
+// Taken: overzicht, dan de actieve lijsten zelf (vastgezette eerst), zodat je snel wisselt.
+const PROJECT_PATHS = ['taken', 'lijst'];
+// Projecten (per klant): overzicht, dan de lopende projecten.
+const CLIENT_PATHS = ['projecten', 'project'];
 const SIZE_PATHS = ['afmetingen', 'afmeting', 'combineren'];
 // Instellingen hoort bij alle onderdelen: dan blijft de zijbalk van het onderdeel waar je vandaan kwam.
-const SHARED = ['instellingen', 'verwijderde-projecten', 'verwijderde-afmetingen'];
+const SHARED = ['instellingen', 'verwijderde-lijsten', 'verwijderde-projecten', 'verwijderde-afmetingen'];
 let lastModule = 'inventory';
-const MODULES = [['inventory', 'Inventaris', '/'], ['projects', 'Projecten', '/projecten'], ['sizes', 'Afmetingen', '/afmetingen']];
+const MODULES = [['inventory', 'Inventaris', '/'], ['projects', 'Taken', '/taken'], ['clients', 'Projecten', '/projecten'], ['sizes', 'Afmetingen', '/afmetingen']];
 
 function ProjectNav({ section, id }) {
   const data = useData();
@@ -39,25 +43,52 @@ function ProjectNav({ section, id }) {
   const active = sortProjects(liveProjects(data).filter((x) => !x.done), stats);
   const item = (to, icon, label, on, extra) => html`<a key=${to} href=${'#' + to} class=${'side-item' + (on ? ' on' : '')}
     aria-current=${on ? 'page' : null}
-    onClick=${(e) => { e.preventDefault(); if (on) return; if (to === '/projecten') home('/projecten'); else go(to); }}>
+    onClick=${(e) => { e.preventDefault(); if (on) return; if (to === '/taken') home('/taken'); else go(to); }}>
     ${icon}<span class="ellipsis">${label}</span>${extra}
   </a>`;
   return html`
-    ${item('/projecten', html`<${Icon} name="folder" size=${22} />`, 'Projecten', section === 'projecten')}
+    ${item('/taken', html`<${Icon} name="i_checklist" size=${22} />`, 'Taken', section === 'taken')}
     <button type="button" class="side-item side-btn" onClick=${() => setCreating(true)}>
-      <${Icon} name="i_add" size=${22} /><span>Nieuw project</span>
+      <${Icon} name="i_add" size=${22} /><span>Nieuwe lijst</span>
     </button>
     ${active.length > 0 && html`<div class="side-sub">Actief</div>`}
     ${active.slice(0, 12).map((x) => {
       const s = stats.get(x.id);
-      return item('/project/' + x.id, html`<span class=${'proj-dot pc-' + x.color}></span>`, x.name, section === 'project' && id === x.id,
+      return item('/lijst/' + x.id, html`<span class=${'proj-dot pc-' + x.color}></span>`, x.name, section === 'lijst' && id === x.id,
         s.overdue ? html`<b class="side-badge red" aria-label=${s.overdue + ' te laat'}>${s.overdue}</b>`
           : s.open ? html`<b class="side-count" aria-label=${s.open + ' open'}>${s.open}</b>` : null);
+    })}
+    ${active.length > 12 && html`<a href="#/taken" class="side-item side-more" onClick=${(e) => { e.preventDefault(); home('/taken'); }}>
+      <span></span><span>Alle lijsten</span></a>`}
+    ${item('/instellingen', html`<${Icon} name="i_settings" size=${22} />`, 'Instellingen', SHARED.includes(section))}
+    ${creating && html`<${ProjectDialog} onDismiss=${() => setCreating(false)} onCreated=${(x) => go('/lijst/' + x.id)} />`}`;
+}
+
+function ClientNav({ section, id }) {
+  const data = useData();
+  const [creating, setCreating] = useState(false);
+  const stats = clientStats(data);
+  const active = liveClients(data).filter((x) => !x.done).sort((a, b) => (stats.get(b.id)?.last ?? 0) - (stats.get(a.id)?.last ?? 0));
+  const item = (to, icon, label, on, extra) => html`<a key=${to} href=${'#' + to} class=${'side-item' + (on ? ' on' : '')}
+    aria-current=${on ? 'page' : null}
+    onClick=${(e) => { e.preventDefault(); if (on) return; if (to === '/projecten') home('/projecten'); else go(to); }}>
+    ${icon}<span class="ellipsis">${label}</span>${extra}
+  </a>`;
+  return html`
+    ${item('/projecten', html`<${Icon} name="apartment" size=${22} />`, 'Projecten', section === 'projecten')}
+    <button type="button" class="side-item side-btn" onClick=${() => setCreating(true)}>
+      <${Icon} name="i_add" size=${22} /><span>Nieuw project</span>
+    </button>
+    ${active.length > 0 && html`<div class="side-sub">Laatst gewijzigd</div>`}
+    ${active.slice(0, 12).map((x) => {
+      const s = stats.get(x.id);
+      return item('/project/' + x.id, html`<span class="proj-dot pc-petrol"></span>`, x.name || 'Zonder naam', section === 'project' && id === x.id,
+        s.issues ? html`<b class="side-badge red" aria-label=${s.issues + ' open issues'}>${s.issues}</b>` : null);
     })}
     ${active.length > 12 && html`<a href="#/projecten" class="side-item side-more" onClick=${(e) => { e.preventDefault(); home('/projecten'); }}>
       <span></span><span>Alle projecten</span></a>`}
     ${item('/instellingen', html`<${Icon} name="i_settings" size=${22} />`, 'Instellingen', SHARED.includes(section))}
-    ${creating && html`<${ProjectDialog} onDismiss=${() => setCreating(false)} onCreated=${(x) => go('/project/' + x.id)} />`}`;
+    ${creating && html`<${ClientDialog} onDismiss=${() => setCreating(false)} onCreated=${(x) => go('/project/' + x.id)} />`}`;
 }
 
 // Afmetingen: overzicht, combineren en een nieuw toestel.
@@ -84,6 +115,7 @@ function Sidebar({ path }) {
   const [syncInfo, setSyncInfo] = useState(false);
   const [, section = '', id] = path.split('/');
   if (PROJECT_PATHS.includes(section)) lastModule = 'projects';
+  else if (CLIENT_PATHS.includes(section)) lastModule = 'clients';
   else if (SIZE_PATHS.includes(section)) lastModule = 'sizes';
   else if (!SHARED.includes(section)) lastModule = 'inventory';
   const projects = lastModule === 'projects';
@@ -94,12 +126,12 @@ function Sidebar({ path }) {
       <img src="img/logo-doos.svg" alt="" width="32" height="32" />
       <span>${MODULES.find((x) => x[0] === lastModule)[1]}</span>
     </a>
-    <div class="seg side-switch" role="group" aria-label="Onderdeel">
+    <div class="seg side-switch four" role="group" aria-label="Onderdeel">
       ${MODULES.map(([k, l]) => html`<button type="button" key=${k} class=${lastModule === k ? 'on' : ''} aria-pressed=${lastModule === k}
         onClick=${() => switchTo(k)}>${l}</button>`)}
     </div>
     <div class="side-nav">
-      ${projects ? html`<${ProjectNav} section=${section} id=${id} />` : lastModule === 'sizes' ? html`<${SizeNav} section=${section} />` : NAV.map((n) => {
+      ${projects ? html`<${ProjectNav} section=${section} id=${id} />` : lastModule === 'clients' ? html`<${ClientNav} section=${section} id=${id} />` : lastModule === 'sizes' ? html`<${SizeNav} section=${section} />` : NAV.map((n) => {
         const on = n.match.includes(section);
         return html`<a key=${n.path} href=${'#' + n.path} class=${'side-item' + (on ? ' on' : '')} aria-current=${on ? 'page' : null}
           onClick=${(e) => { e.preventDefault(); if (section === n.path.slice(1)) return; if (n.path === '/') home(); else go(n.path); }}>
