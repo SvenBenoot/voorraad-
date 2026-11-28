@@ -828,7 +828,7 @@ function DeviceRow({ r, dups, place, onClick }) {
     r.serial && ['SN ' + r.serial, 'mono ' + toneOf(mark(dups, 'serial', r.id, 'err'))],
   ].filter(Boolean);
   if (!bits.length && r.system) bits.push([r.system, '']);
-  return html`<button type="button" role="listitem" class=${'dev-row' + (issue?.key === 'open' ? ' is-issue' : '') + (bad ? ' bad' : '')} onClick=${onClick}>
+  return html`<button type="button" role="listitem" data-row=${r.id} class=${'dev-row' + (issue?.key === 'open' ? ' is-issue' : '') + (bad ? ' bad' : '')} onClick=${onClick}>
     <span class="dev-ic"><${Icon} name=${deviceIcon(r)} size=${20} /></span>
     <span class="dev-main">
       <span class="dev-t"><b>${title}</b>${r.zone && what ? html`<span class="dev-what">${what}</span>` : null}</span>
@@ -927,7 +927,7 @@ function RowTable({ kind, list, dups, sort, setSort, closed, onToggle, onOpen })
   const groups = groupsOf(list, grouped);
   const line = (r) => {
     const bad = kind === 'device' && (dups.serial?.has(r.id) || dups.patch?.has(r.id));
-    return html`<tr key=${r.id} tabIndex="0" class=${(bad ? 'bad ' : '') + (r.issue === 'open' ? 'is-issue' : '')} onClick=${() => onOpen(r)}
+    return html`<tr key=${r.id} tabIndex="0" data-row=${r.id} class=${(bad ? 'bad ' : '') + (r.issue === 'open' ? 'is-issue' : '')} onClick=${() => onOpen(r)}
       onKeyDown=${(e) => { if (e.key === 'Enter') onOpen(r); }}>${cols.map((c) => html`<td key=${c.key} class=${c.cls ?? ''}>${c.cell(r, dups)}</td>`)}</tr>`;
   };
   return html`<div class="card tbl-wrap"><table class=${'tbl tbl-' + kind}>
@@ -983,10 +983,18 @@ const filterKept = new Map();
 const closedKept = new Map();
 const NONE = new Set();
 
-function RowsTab({ client, kind, rows, query, setQuery, onOpen }) {
+function RowsTab({ client, kind, rows, query, setQuery, onOpen, flash, onFlashed }) {
   const K = KINDS[kind];
   const table = useTable();
   const [closed, setClosed] = useState(() => closedKept.get(client.id) ?? new Set());
+  // Toestel aanwijzen (vanuit de patchlijst): ernaartoe scrollen en even laten oplichten.
+  useEffect(() => {
+    if (!flash) return undefined;
+    const el = document.querySelector(`[data-row="${flash}"]`);
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); }
+    const t = setTimeout(() => { el?.classList.remove('flash'); onFlashed?.(); }, 2600);
+    return () => clearTimeout(t);
+  }, [flash]);
   const toggle = (k) => {
     const next = new Set(closed);
     if (next.has(k)) next.delete(k); else next.add(k);
@@ -1055,7 +1063,7 @@ let usedOnly = false;
 // Patchlatten staan standaard ingeklapt; hier de ids van de opengeklapte, zolang de app open is.
 const panelsOpen = new Set();
 
-function PanelsTab({ rows, query, setQuery, onEdit, onPort }) {
+function PanelsTab({ rows, query, setQuery, onEdit, onPort, onDevice }) {
   const [only, setOnlyState] = useState(usedOnly);
   const setOnly = (v) => { usedOnly = v; setOnlyState(v); };
   const [, setTick] = useState(0);
@@ -1107,14 +1115,17 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort }) {
             const filled = portUsed(p, i, links);
             // Links het poortnummer, ernaast het toestel en daaronder de omschrijving.
             const what = d || x.device;
-            return html`<button type="button" key=${i} role="listitem" class=${'port-row' + (filled ? '' : ' empty')} onClick=${() => onPort(p.id, i)}>
+            // Tik op de poort = poort wijzigen; tik op het toestel = naar dat toestel in Toestellen.
+            return html`<div key=${i} role="listitem" tabIndex="0" class=${'port-row' + (filled ? '' : ' empty')} onClick=${() => onPort(p.id, i)}
+              onKeyDown=${(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onPort(p.id, i); }}>
               <span class="port-n mono">${portLabel(p, i)}</span>
               <span class="port-main">
-                ${what ? html`<span class="port-dev">${d ? html`<span class="port-link"><${Icon} name=${deviceIcon(d)} size=${15} />${rowName(d)}</span>` : null}${d && x.device ? ' · ' : ''}${x.device}</span>`
+                ${what ? html`<span class="port-dev">${d ? html`<button type="button" class="port-link" title="Toon bij Toestellen"
+                  onClick=${(e) => { e.stopPropagation(); onDevice(d); }}><${Icon} name=${deviceIcon(d)} size=${15} />${rowName(d)}</button>` : null}${d && x.device ? ' · ' : ''}${x.device}</span>`
                   : html`<span class="port-desc">${x.desc || '—'}</span>`}
                 ${what && x.desc && html`<span class="port-sub">${x.desc}</span>`}
               </span>
-            </button>`;
+            </div>`;
           })}</div>`}
       </div>`;
     })}</div>`}`;
@@ -1395,6 +1406,7 @@ export function ClientScreen({ id }) {
   const [open, setOpen] = useState(null); // { kind, row } of { kind, copy } of { kind } (nieuw)
   const [port, setPort] = useState(null); // { panelId, index }
   const [sharing, setSharing] = useState(false);
+  const [flash, setFlash] = useState(null); // id van een toestel om aan te wijzen
 
   const c = data.clients.find((x) => x.id === id && !x.deletedAt);
   if (!c) {
@@ -1417,6 +1429,17 @@ export function ClientScreen({ id }) {
   const query = queries[tab] ?? '';
   const setQuery = (q) => { const next = { ...queries, [tab]: q }; queryKept.set(id, next); setQueries(next); };
   const count = (k) => rows.filter((r) => r.kind === k).length;
+  // Vanuit de patchlijst naar een toestel: zonder zoekterm of filter, met zijn ruimte open.
+  const showDevice = (d) => {
+    filterKept.set(id + 'device', 'all');
+    const next = { ...queries, device: '' };
+    queryKept.set(id, next);
+    setQueries(next);
+    const shut = closedKept.get(id);
+    if (shut) { const k = join(d.floor, d.room) || 'Zonder locatie'; if (shut.has(k)) { const s2 = new Set(shut); s2.delete(k); closedKept.set(id, s2); } }
+    setTab('device');
+    setFlash(d.id);
+  };
 
   // Na een nieuwe regel: melding met "Nog een" (kopie zonder serienummer, IP…), om snel een reeks in te geven.
   const onSaved = (x, isNew) => {
@@ -1452,10 +1475,10 @@ export function ClientScreen({ id }) {
       ${tab === 'vlan' && (c.isp || c.wanIp) && html`<div class="net-sum small">
         <${Icon} name="i_cloud_done" size=${16} /><span>${join(c.isp, c.wanIp && 'publiek IP ' + c.wanIp)}</span></div>`}
       ${(tab === 'vlan' || tab === 'device' || tab === 'freq') && html`<${RowsTab} key=${tab} client=${c} kind=${tab} rows=${rows}
-        query=${query} setQuery=${setQuery} onOpen=${(r) => setOpen({ kind: r.kind, row: r })} />`}
+        query=${query} setQuery=${setQuery} onOpen=${(r) => setOpen({ kind: r.kind, row: r })} flash=${tab === 'device' ? flash : null} onFlashed=${() => setFlash(null)} />`}
       ${tab === 'login' && html`<${LoginsTab} rows=${rows} query=${query} setQuery=${setQuery} onOpen=${(r) => setOpen({ kind: 'login', row: r })} />`}
       ${tab === 'panel' && html`<${PanelsTab} rows=${rows} query=${query} setQuery=${setQuery}
-        onEdit=${(p) => setOpen({ kind: 'panel', row: p })} onPort=${(panelId, index) => setPort({ panelId, index })} />`}
+        onEdit=${(p) => setOpen({ kind: 'panel', row: p })} onPort=${(panelId, index) => setPort({ panelId, index })} onDevice=${showDevice} />`}
     </main>
     <${Footer}>
       <${Button} kind=${tab === 'overview' ? 'secondary' : 'primary'} icon=${tab === 'overview' ? 'i_edit' : 'i_add'} cls="wide" onClick=${add}>${addLabel}<//>
