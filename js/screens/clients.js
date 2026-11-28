@@ -1052,14 +1052,14 @@ function RowsTab({ client, kind, rows, query, setQuery, onOpen }) {
 // ---- tabblad Patchlijst
 
 let usedOnly = false;
-// Dichtgeklapte patchlatten (ids), zolang de app open is.
-const panelsClosed = new Set();
+// Patchlatten staan standaard ingeklapt; hier de ids van de opengeklapte, zolang de app open is.
+const panelsOpen = new Set();
 
 function PanelsTab({ rows, query, setQuery, onEdit, onPort }) {
   const [only, setOnlyState] = useState(usedOnly);
   const setOnly = (v) => { usedOnly = v; setOnlyState(v); };
   const [, setTick] = useState(0);
-  const toggle = (id) => { if (panelsClosed.has(id)) panelsClosed.delete(id); else panelsClosed.add(id); setTick((n) => n + 1); };
+  const toggle = (id) => { if (panelsOpen.has(id)) panelsOpen.delete(id); else panelsOpen.add(id); setTick((n) => n + 1); };
   const panels = rows.filter((r) => r.kind === 'panel').sort((a, b) => collator.compare(a.prefix || '~', b.prefix || '~') || SORTS.panel[0].cmp(a, b));
   if (panels.length === 0) {
     return html`<div class="proj-empty"><${Icon} name="settings_ethernet" size=${32} /><span>Nog geen patchlatten</span></div>`;
@@ -1085,7 +1085,7 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort }) {
     ${shown.length === 0 ? html`<p class="sub nothing center">Niets gevonden.</p>` : html`<div class="panel-grid">${shown.map(({ p, idx, devAt }) => {
       const used = p.ports.filter((_, i) => portUsed(p, i, links)).length;
       // Bij zoeken altijd open, anders zie je niet wat gevonden is.
-      const closed = !ws.length && panelsClosed.has(p.id);
+      const closed = !ws.length && !panelsOpen.has(p.id);
       return html`<div key=${p.id} class=${'card panel-card' + (closed ? ' closed' : '')}>
         <div class="panel-head">
           <button type="button" class="panel-toggle" aria-expanded=${!closed} onClick=${() => toggle(p.id)}>
