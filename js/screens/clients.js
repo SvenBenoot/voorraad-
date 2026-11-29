@@ -22,8 +22,10 @@ import {
 } from '../clients.js';
 import { clientXlsx } from '../clients-export.js';
 import * as vault from '../vault.js';
+import { RacksTab, RackDialogs, racksOf, placementOf } from './racks.js';
+import { rangeLabel, faceLabel, placements } from '../racks.js';
 
-const touch = () => window.matchMedia('(pointer: coarse)').matches;
+export const touch = () => window.matchMedia('(pointer: coarse)').matches;
 
 // Vanaf deze breedte (pc met zijbalk) staan de lijsten in een tabel met kolommen.
 const TABLE_MQ = '(min-width: 1180px)';
@@ -44,10 +46,10 @@ const SYSTEM_ICON = {
   'Digital signage': 'monitor', Videoconferentie: 'video', Presentatie: 'present_to_all', Netwerk: 'network',
   'Multiroom audio': 'speakers', Versterkers: 'amp', "Tv's": 'tv', Cinema: 'theaters',
 };
-const deviceIcon = (r) => SYSTEM_ICON[r.system] ?? 'device';
+export const deviceIcon = (r) => SYSTEM_ICON[r.system] ?? 'device';
 
 /** Tekst naar het klembord, met een korte melding. */
-async function copyText(text, what = 'Gekopieerd') {
+export async function copyText(text, what = 'Gekopieerd') {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
@@ -64,18 +66,18 @@ async function copyText(text, what = 'Gekopieerd') {
   toast(what);
 }
 /** Webpagina van een toestel openen (http://IP) in een nieuw venster. */
-const openIp = (ip) => window.open('http://' + ip.trim(), '_blank', 'noopener');
+export const openIp = (ip) => window.open('http://' + ip.trim(), '_blank', 'noopener');
 
 const dateOf = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const fmtDay = (s) => (s ? dateOf(s).toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const marketLabel = (k) => MARKETS.find((m) => m.key === k)?.label ?? '';
-const join = (...parts) => parts.filter((x) => x && String(x).trim()).join(' · ');
+export const join = (...parts) => parts.filter((x) => x && String(x).trim()).join(' · ');
 
 // ---- cijfers per project
 
 /** Aantal toestellen, VLAN's, frequenties, patchlatten, poorten (in gebruik) en open issues. */
 export function clientStats(d) {
-  const map = new Map(d.clients.map((c) => [c.id, { device: 0, vlan: 0, freq: 0, panel: 0, login: 0, ports: 0, used: 0, issues: 0, last: c.updatedAt }]));
+  const map = new Map(d.clients.map((c) => [c.id, { device: 0, vlan: 0, freq: 0, panel: 0, login: 0, rack: 0, ports: 0, used: 0, issues: 0, last: c.updatedAt }]));
   const byClient = new Map();
   for (const r of d.clientRows) {
     const s = map.get(r.clientId);
@@ -166,7 +168,7 @@ export function ClientsScreen() {
 }
 
 function ClientCard({ client: c, stats: s, hit: found, onClick }) {
-  const empty = !s.device && !s.vlan && !s.panel && !s.freq;
+  const empty = !s.device && !s.vlan && !s.panel && !s.freq && !s.rack;
   return html`<${Card} onClick=${onClick} cls=${'cl-card' + (c.done ? ' is-done' : '')}>
     <div class="cl-top">
       <div class="card-title clamp2 cl-name">${c.name || 'Zonder naam'}</div>
@@ -179,6 +181,7 @@ function ClientCard({ client: c, stats: s, hit: found, onClick }) {
       ${s.device > 0 && html`<span class="chip"><${Icon} name="devices" size=${14} />${plural(s.device, 'toestel', 'toestellen')}</span>`}
       ${s.vlan > 0 && html`<span class="chip"><${Icon} name="network" size=${14} />${s.vlan} VLAN${s.vlan === 1 ? '' : "'s"}</span>`}
       ${s.panel > 0 && html`<span class="chip"><${Icon} name="settings_ethernet" size=${14} />${s.used}/${s.ports} patch</span>`}
+      ${s.rack > 0 && html`<span class="chip"><${Icon} name="rack" size=${14} />${plural(s.rack, 'rack', 'racks')}</span>`}
       ${s.freq > 0 && html`<span class="chip"><${Icon} name="wifi_tethering" size=${14} />${plural(s.freq, 'frequentie', 'frequenties')}</span>`}
       ${s.issues > 0 && html`<span class="pill small-pill tone-red"><${Icon} name="i_warning" size=${14} />${plural(s.issues, 'issue', 'issues')}</span>`}
     </div>
@@ -193,7 +196,7 @@ export function ClientTrashScreen() {
   const stats = clientStats(data);
   const list = data.clients.filter((c) => c.deletedAt).sort((a, b) => b.deletedAt - a.deletedAt);
   const count = (s) => join(s.device && plural(s.device, 'toestel', 'toestellen'), s.vlan && s.vlan + " VLAN's",
-    s.panel && plural(s.panel, 'patchlat', 'patchlatten'), s.freq && plural(s.freq, 'frequentie', 'frequenties'));
+    s.panel && plural(s.panel, 'patchlat', 'patchlatten'), s.rack && plural(s.rack, 'rack', 'racks'), s.freq && plural(s.freq, 'frequentie', 'frequenties'));
   return html`<div class="screen scr-trash">
     <${TopBar} title="Verwijderde projecten" onBack=${() => back('/instellingen')}>
       ${list.length > 0 && html`<${IconButton} icon="i_delete" label="Alles wissen" onClick=${() => setAsk('all')} />`}
@@ -255,7 +258,7 @@ const fmtError = (f, value) => {
  * (scannen of kiezen). Velden met een vaste vorm (f.fmt) worden tijdens het typen bijgewerkt: enkel cijfers en punten
  * bij een IP-adres, AA:BB:… bij een MAC-adres. Of de vorm klopt, zie je zodra je het veld verlaat of op Bewaren tikt.
  */
-function Field({ f, value, onInput, error, warn, help, listId, onScan, button, buttons, autoFocus, tried, children }) {
+export function Field({ f, value, onInput, error, warn, help, listId, onScan, button, buttons, autoFocus, tried, children }) {
   const F = FORMATS[f.fmt];
   const [left, setLeft] = useState(false);
   const err = error || (left || tried ? fmtError(f, value) : '');
@@ -297,7 +300,7 @@ function Field({ f, value, onInput, error, warn, help, listId, onScan, button, b
   </label>`;
 }
 
-function Datalist({ id, options }) {
+export function Datalist({ id, options }) {
   return options.length ? html`<datalist id=${id}>${options.map((o) => html`<option key=${o} value=${o} />`)}</datalist>` : null;
 }
 
@@ -457,7 +460,7 @@ function nextPrefix(panels) {
   return '';
 }
 
-function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSaved, onCopy }) {
+export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSaved, onCopy }) {
   const data = useData();
   const K = KINDS[kind];
   const fields = fieldsOf(kind);
@@ -825,7 +828,7 @@ function KV({ items }) {
 const mark = (dups, key, id, level) => (dups[key]?.has(id) ? level : '');
 const toneOf = (level) => (level === 'err' ? 'tone-text-red' : level === 'warn' ? 'tone-text-orange' : '');
 
-function IssuePill({ r }) {
+export function IssuePill({ r }) {
   const issue = issueOf(r.issue);
   if (!issue) return null;
   return html`<span class=${'pill small-pill tone-' + issue.tone}>${issue.key === 'open' ? html`<${Icon} name="i_warning" size=${14} />` : null}${issue.key === 'open' ? 'Open' : issue.label}</span>`;
@@ -1092,6 +1095,8 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort, onDevice }) {
   }
   // Toestellen per patchpunt: een toestel met patchpunt A12 staat bij poort 12 van patchlat A.
   const links = patchMap(rows);
+  // In welk rack een patchlat zit (tabblad Racks).
+  const inRack = placements(racksOf(rows));
   const ws = words(query);
   const shown = panels.map((p) => {
     const nameHit = ws.length && hit(ws, join(p.name, p.location, p.prefix && 'Patchlat ' + p.prefix));
@@ -1112,13 +1117,14 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort, onDevice }) {
       const used = p.ports.filter((_, i) => portUsed(p, i, links)).length;
       // Bij zoeken altijd open, anders zie je niet wat gevonden is.
       const closed = !ws.length && !panelsOpen.has(p.id);
-      return html`<div key=${p.id} class=${'card panel-card' + (closed ? ' closed' : '')}>
+      const pl = inRack.get(p.id);
+      return html`<div key=${p.id} data-panel=${p.id} class=${'card panel-card' + (closed ? ' closed' : '')}>
         <div class="panel-head">
           <button type="button" class="panel-toggle" aria-expanded=${!closed} onClick=${() => toggle(p.id)}>
             <span class=${'lat-badge mono' + (p.prefix ? '' : ' none')}>${p.prefix || '?'}</span>
             <span class="row-titles">
               <span class="card-title">${panelName(p)}</span>
-              <span class="sub">${join(p.location, `${used}/${p.size} in gebruik`)}</span>
+              <span class="sub">${join(p.location, pl && join(pl.rack.name || 'Rack', rangeLabel(pl.rack, pl.el)), `${used}/${p.size} in gebruik`)}</span>
             </span>
             <${Icon} name="i_back" size=${20} cls="panel-chev" />
           </button>
@@ -1340,7 +1346,7 @@ function LoginDialog({ clientId, row, onDismiss, onSaved }) {
 // ---- detail bekijken (enkel lezen), met Wijzigen om aan te passen
 
 /** Eén gegeven in het overzicht: label boven, grote waarde eronder, knoppen rechts. */
-function ViewRow({ label, value, mono, note, tone, actions = [], children }) {
+export function ViewRow({ label, value, mono, note, tone, actions = [], children }) {
   return html`<div class="vrow">
     <div class="vrow-main">
       <span class="vrow-l">${label}</span>
@@ -1367,7 +1373,7 @@ function SecretRow({ label, value }) {
  * Overzicht van een toestel, VLAN, frequentie of login. Niets is hier te wijzigen (zo pas je niets per ongeluk aan);
  * daarvoor dient de knop Wijzigen.
  */
-function RowView({ clientId, id, onEdit, onDismiss }) {
+function RowView({ clientId, id, onEdit, onDismiss, onRack }) {
   const data = useData();
   const on = useVault();
   const r = data.clientRows.find((x) => x.id === id && !x.deletedAt);
@@ -1444,6 +1450,15 @@ function RowView({ clientId, id, onEdit, onDismiss }) {
       secret.password && html`<${SecretRow} key="pw" label="Wachtwoord" value=${secret.password} />`,
       secret.note && html`<${ViewRow} key="note" label="Opmerkingen"><span class="pre">${secret.note}</span><//>`,
     ].filter(Boolean) });
+  }
+  // Waar het toestel in een rack zit (tabblad Racks), met een knop om het daar aan te wijzen.
+  if (r.kind === 'device') {
+    const pl = placementOf(rows, r.id);
+    if (pl) {
+      sections.push({ title: 'Rack', items: [html`<${ViewRow} key="rack" label=${pl.rack.name || 'Rack'}
+        value=${join(rangeLabel(pl.rack, pl.el), pl.shelf ? 'op ' + (pl.el.label || 'plank').toLowerCase() : faceLabel(pl.el.face))}
+        actions=${[onRack && { icon: 'rack', label: 'Toon in rack', onClick: () => onRack(pl) }]} />`] });
+    }
   }
   const shown = sections.filter((s) => s.items.length);
 
@@ -1537,12 +1552,15 @@ const TABS = [
   { key: 'vlan', label: 'Netwerk', icon: 'network' },
   { key: 'device', label: 'Toestellen', icon: 'devices' },
   { key: 'panel', label: 'Patchlijst', icon: 'settings_ethernet' },
+  { key: 'rack', label: 'Racks', icon: 'rack' },
   { key: 'freq', label: 'Frequenties', icon: 'wifi_tethering' },
   { key: 'login', label: 'Logins', icon: 'key' },
 ];
 // Per project het laatst gekozen tabblad en de zoektermen.
 const tabKept = new Map();
 const queryKept = new Map();
+// Per project het gekozen rack.
+const rackKept = new Map();
 
 export function ClientScreen({ id }) {
   const data = useData();
@@ -1554,6 +1572,10 @@ export function ClientScreen({ id }) {
   const [sharing, setSharing] = useState(false);
   const [flash, setFlash] = useState(null); // id van een toestel om aan te wijzen
   const [viewing, setViewing] = useState(null); // id van een regel die je bekijkt (enkel lezen)
+  const [rackSel, setRackSelState] = useState(rackKept.get(id) ?? null);
+  const setRackSel = (r) => { rackKept.set(id, r); setRackSelState(r); };
+  const [rackUi, setRackUi] = useState(null); // venster van het tabblad Racks (zie RackDialogs)
+  const [rackFlash, setRackFlash] = useState(null); // id van een element in een rack om aan te wijzen
 
   const c = data.clients.find((x) => x.id === id && !x.deletedAt);
   if (!c) {
@@ -1587,6 +1609,25 @@ export function ClientScreen({ id }) {
     setTab('device');
     setFlash(d.id);
   };
+  // Vanuit een toestel naar zijn plaats in het rack.
+  const showInRack = (pl) => {
+    setViewing(null);
+    setRackSel(pl.rack.id);
+    setTab('rack');
+    setRackFlash(pl.el.id);
+  };
+  // Vanuit het rack naar een patchlat in de patchlijst (opengeklapt en in beeld).
+  const showPanel = (p) => {
+    panelsOpen.add(p.id);
+    const next = { ...queries, panel: '' };
+    queryKept.set(id, next);
+    setQueries(next);
+    setTab('panel');
+    setTimeout(() => {
+      const el = document.querySelector(`[data-panel="${p.id}"]`);
+      if (el) { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2600); }
+    }, 60);
+  };
 
   // Na een nieuwe regel: melding met "Nog een" (kopie zonder serienummer, IP…), om snel een reeks in te geven.
   // Wijzigen geannuleerd: terug naar het overzicht waar je vandaan kwam.
@@ -1604,6 +1645,8 @@ export function ClientScreen({ id }) {
     else setOpen({ kind: tab });
   };
   const addLabel = { overview: 'Gegevens wijzigen', vlan: 'VLAN toevoegen', device: 'Toestel toevoegen', panel: 'Patchlat toevoegen', freq: 'Frequentie toevoegen', login: 'Login toevoegen' }[tab];
+  const racks = racksOf(rows);
+  const curRack = racks.find((r) => r.id === rackSel) ?? racks[0];
 
   return html`<div class="screen scr-client">
     <${TopBar} title=${c.name || 'Project'} onBack=${() => back('/projecten')}>
@@ -1630,12 +1673,19 @@ export function ClientScreen({ id }) {
       ${tab === 'login' && html`<${LoginsTab} rows=${rows} query=${query} setQuery=${setQuery} onOpen=${(r) => setViewing(r.id)} />`}
       ${tab === 'panel' && html`<${PanelsTab} rows=${rows} query=${query} setQuery=${setQuery}
         onEdit=${(p) => setOpen({ kind: 'panel', row: p })} onPort=${(panelId, index) => setPort({ panelId, index })} onDevice=${showDevice} />`}
+      ${tab === 'rack' && html`<${RacksTab} client=${c} rows=${rows} sel=${curRack?.id} setSel=${setRackSel} setUi=${setRackUi}
+        query=${query} setQuery=${setQuery} flash=${rackFlash} onFlashed=${() => setRackFlash(null)} onDevice=${(r) => setViewing(r.id)} />`}
     </main>
     <${Footer}>
-      <${Button} kind=${tab === 'overview' ? 'secondary' : 'primary'} icon=${tab === 'overview' ? 'i_edit' : 'i_add'} cls="wide" onClick=${add}>${addLabel}<//>
+      ${tab !== 'rack' ? html`<${Button} kind=${tab === 'overview' ? 'secondary' : 'primary'} icon=${tab === 'overview' ? 'i_edit' : 'i_add'} cls="wide" onClick=${add}>${addLabel}<//>`
+        : !curRack ? html`<${Button} kind="primary" icon="i_add" cls="wide" onClick=${() => setRackUi({ dlg: 'rack' })}>Rack toevoegen<//>`
+        : html`<${Button} icon="rack" onClick=${() => setRackUi({ dlg: 'rack' })}>Nieuw rack<//>
+          <${Button} kind="primary" icon="i_add" onClick=${() => setRackUi({ dlg: 'place', rackId: curRack.id, preset: {} })}>Toevoegen<//>`}
     <//>
+    <${RackDialogs} ui=${rackUi} setUi=${setRackUi} client=${c} setSel=${setRackSel} onDevice=${(r) => setViewing(r.id)}
+      onPort=${(panelId, index) => setPort({ panelId, index })} onPanel=${(p) => { setRackUi(null); showPanel(p); }} />
     ${editing && html`<${ClientDialog} client=${c} onDismiss=${() => setEditing(false)} onDeleted=${() => home('/projecten')} />`}
-    ${viewing && html`<${RowView} key=${viewing} clientId=${id} id=${viewing} onDismiss=${() => setViewing(null)}
+    ${viewing && html`<${RowView} key=${viewing} clientId=${id} id=${viewing} onDismiss=${() => setViewing(null)} onRack=${showInRack}
       onEdit=${(r) => { setViewing(null); setOpen({ kind: r.kind, row: r, fromView: true }); }} />`}
     ${open?.kind === 'login' && html`<${LoginDialog} key=${open.row?.id ?? 'new'} clientId=${id} row=${open.row} onDismiss=${closeEdit} onSaved=${onSaved} />`}
     ${open && open.kind !== 'login' && html`<${RowDialog} key=${(open.row?.id ?? 'new') + (open.copy ? 'c' : '')} clientId=${id} kind=${open.kind} row=${open.row}

@@ -4,6 +4,7 @@
 import { zipSync, strToU8 } from '../lib/fflate.js';
 import { store } from './store.js';
 import { MARKETS, KINDS, CLIENT_GROUPS, SORTS, rowsOf, issueOf, patchMap, portLabel, panelName, rowName } from './clients.js';
+import { TYPES, topOf, rangeLabel, faceLabel } from './racks.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]))
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
@@ -85,6 +86,30 @@ export function clientXlsx(c) {
     });
   }
 
+  // Racks (sinds 1.35): per rack een blok met alles erin, van boven naar onder.
+  const byId = new Map(rowsOf(d, c.id).map((r) => [r.id, r]));
+  const racks = rowsOf(d, c.id, 'rack').sort(SORTS.rack[0].cmp);
+  const rk = [title(c.name + ' · Racks')];
+  const what = (r) => [r.brand, r.model].filter(Boolean).join(' ');
+  for (const r of racks) {
+    rk.push([], [{ v: [r.name || 'Rack', r.location, r.height + 'U', r.model].filter(Boolean).join(' · '), s: S.bold }],
+      head(['U', 'Kant', 'Soort', 'Element', 'Merk / model', 'Serienummer', 'IP-adres', 'Patchpunt']));
+    const items = [...r.items].sort((a, b) => topOf(b) - topOf(a) || (a.face === 'back') - (b.face === 'back'));
+    for (const e of items) {
+      const x = byId.get(e.ref);
+      const side = faceLabel(e.face) + (e.depth ? ', volle diepte' : '') + (e.w === 'left' ? ', links' : e.w === 'right' ? ', rechts' : '');
+      const name = e.type === 'device' ? (x ? x.zone || what(x) || x.room || 'Toestel' : 'Verwijderd toestel')
+        : e.type === 'panel' ? (x ? panelName(x) : 'Verwijderde patchlat') : e.label || TYPES[e.type].label;
+      rk.push([rangeLabel(r, e), side, TYPES[e.type].label, name, e.type === 'device' && x ? what(x) : e.type === 'panel' && x ? x.size + ' poorten' : '',
+        e.type === 'device' ? x?.serial ?? '' : '', e.type === 'device' ? x?.ip ?? '' : '', e.type === 'device' ? x?.patch ?? '' : x?.prefix ? `${x.prefix}1–${x.prefix}${x.size}` : '']);
+      for (const id of e.refs ?? []) {
+        const y = byId.get(id);
+        if (y) rk.push(['', '', 'Op de plank', y.zone || what(y) || 'Toestel', what(y), y.serial, y.ip, y.patch]);
+      }
+    }
+    if (!items.length) rk.push(['', 'Nog leeg']);
+  }
+
   const fq = table('freq');
   const freq = [title(c.name + ' · Frequenties'), head(fq.labels),
     ...sorted('freq', rowsOf(d, c.id, 'freq')).map((r) => fq.fields.map((f) => r[f.key]))];
@@ -94,6 +119,7 @@ export function clientXlsx(c) {
     ['Netwerk', sheetXml(net, [18, 10, 22, 18, 18, 18, 22, 36], 2)],
     ['Inventaris', sheetXml(inv, [14, 20, 22, 18, 14, 18, 22, 12, 16, 20, 12, 16, 8, 20, 14, 36, 12], 2)],
     ['Patchlijst', sheetXml(patch, [10, 36, 30])],
+    ...(racks.length ? [['Racks', sheetXml(rk, [10, 22, 14, 30, 24, 20, 16, 12])]] : []),
     ['Frequenties', sheetXml(freq, [20, 14, 18, 16, 10, 10, 36], 2)],
   ];
 

@@ -189,7 +189,7 @@ function drawLabel(ctx, item, x, y, w, h) {
   ctx.fillText(item.code, x + w / 2, y1 + codeSize * 1.35);
 }
 
-function canvasBlob(canvas, type, q) {
+export function canvasBlob(canvas, type, q) {
   return new Promise((resolve) => canvas.toBlob(resolve, type, q));
 }
 
@@ -231,8 +231,8 @@ export async function labelsPdf(items, copies = 1) {
   return new File([pdf], items.length === 1 ? `labels-${items[0].code}.pdf` : `labels-${stamp()}.pdf`, { type: 'application/pdf' });
 }
 
-/** Kleinste geldige PDF: per blad één JPEG-afbeelding op A4-formaat. */
-function buildPdf(pages) {
+/** Kleinste geldige PDF: per blad één JPEG-afbeelding op A4-formaat (staand). Ook gebruikt voor de racks. */
+export function buildPdf(pages) {
   const enc = new TextEncoder();
   const chunks = [];
   const offsets = [];

@@ -5,6 +5,8 @@
 // In de code heet een project 'client' en een regel 'row' ('projects' zijn de lijsten van het onderdeel Taken).
 
 // Zelfde als in store.js (hier apart, want store.js gebruikt dit bestand).
+import { normItems, rackHeight, rangeLabel } from './racks.js';
+
 const collator = new Intl.Collator('nl-BE', { sensitivity: 'base', numeric: true });
 const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
@@ -110,6 +112,18 @@ export const KINDS = {
     ] }],
     extra: ['secret'],
   },
+  // Racks (sinds 1.35): hoogte in U, nummering en de elementen die erin zitten (toestellen, patchlatten, planken…).
+  // Vorm en plaatsing van de elementen: racks.js.
+  rack: {
+    label: 'Rack', many: 'Racks', one: 'rack', some: 'racks', icon: 'rack',
+    groups: [{ title: 'Rack', fields: [
+      { key: 'name', label: 'Naam', hint: 'bv. Rack 1', unique: true },
+      { key: 'location', label: 'Locatie', hint: 'bv. Serverlokaal', suggest: true },
+      { key: 'model', label: 'Type', hint: 'bv. 19" 600 × 800 mm', suggest: true, wide: true },
+      { key: 'note', label: 'Opmerkingen', multiline: true, wide: true },
+    ] }],
+    extra: ['height', 'topDown', 'items'],
+  },
 };
 export const KIND_KEYS = Object.keys(KINDS);
 export const fieldsOf = (kind) => KINDS[kind].groups.flatMap((g) => g.fields);
@@ -173,6 +187,11 @@ export function normRow(x) {
     r.notOurs = !!x.notOurs;
   }
   if (kind === 'login') r.secret = str(x.secret);
+  if (kind === 'rack') {
+    r.height = rackHeight(x.height);
+    r.topDown = !!x.topDown;
+    r.items = normItems(x.items, r.height);
+  }
   if (kind === 'panel') {
     // Prefix: de letter(s) voor elk poortnummer (A → A1, A2…). Patchlatten van vóór 1.29 hadden er geen: dan uit de naam
     // als die enkel een letter is ("A" of "Patchlat A").
@@ -209,6 +228,7 @@ export function rowName(r) {
   if (r.kind === 'vlan') return [r.vlanId && 'VLAN ' + r.vlanId, r.name].filter(Boolean).join(' · ') || 'VLAN';
   if (r.kind === 'panel') return panelName(r);
   if (r.kind === 'login') return r.name || 'Login';
+  if (r.kind === 'rack') return r.name || 'Rack';
   const what = [r.brand, r.model].filter((t) => t.trim()).join(' ');
   if (r.kind === 'freq') return [what, r.room].filter(Boolean).join(' · ') || 'Frequentie';
   return [what, r.zone].filter(Boolean).join(' · ') || r.room || 'Toestel';
@@ -384,6 +404,7 @@ export const SORTS = {
   freq: [{ key: 'freq', label: 'Frequentie', cmp: (a, b) => numOr(a.freq) - numOr(b.freq) || collator.compare(a.room, b.room) }],
   panel: [{ key: 'name', label: 'Naam', cmp: (a, b) => collator.compare(a.name, b.name) || a.createdAt - b.createdAt }],
   login: [{ key: 'name', label: 'Naam', cmp: (a, b) => collator.compare(a.name, b.name) || a.createdAt - b.createdAt }],
+  rack: [{ key: 'name', label: 'Naam', cmp: (a, b) => collator.compare(a.name, b.name) || a.createdAt - b.createdAt }],
 };
 
 // ---- zoeken
@@ -395,6 +416,7 @@ export function rowText(r) {
   const parts = fieldsOf(r.kind).map((f) => r[f.key]);
   if (r.kind === 'device') parts.push(r.system, issueOf(r.issue)?.label ?? '', r.mac.replace(/[^0-9a-f]/gi, ''));
   if (r.kind === 'panel') r.ports.forEach((p, i) => parts.push(portLabel(r, i), p.desc, p.device));
+  if (r.kind === 'rack') r.items.forEach((e) => parts.push(e.label));
   return parts.join(' ');
 }
 export const clientText = (c) => CLIENT_TEXT.map((k) => c[k]).join(' ');
@@ -407,6 +429,10 @@ export function hitLabel(ws, r) {
   if (r.kind === 'panel') {
     const i = r.ports.findIndex((p) => has(p.desc) || has(p.device));
     if (i >= 0) return `${portLabel(r, i)}: ${[r.ports[i].desc, r.ports[i].device].filter(Boolean).join(' · ')}`;
+  }
+  if (r.kind === 'rack') {
+    const e = r.items.find((x) => has(x.label));
+    if (e) return `${rowName(r)} ${rangeLabel(r, e)}: ${e.label}`;
   }
   return rowName(r);
 }
