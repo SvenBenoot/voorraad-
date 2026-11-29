@@ -3,7 +3,7 @@
 // of af te drukken. Enkel uitvoer: de app leest zo'n bestand niet in.
 import { zipSync, strToU8 } from '../lib/fflate.js';
 import { store } from './store.js';
-import { MARKETS, KINDS, CLIENT_GROUPS, SORTS, rowsOf, issueOf, patchMap, portLabel, panelName, rowName } from './clients.js';
+import { MARKETS, KINDS, CLIENT_GROUPS, SORTS, rowsOf, issueOf, patchMap, portLabel, panelName, rowName, switchOf, switchName, switchLocOf } from './clients.js';
 import { TYPES, topOf, rangeLabel, faceLabel } from './racks.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]))
@@ -69,8 +69,13 @@ export function clientXlsx(c) {
   // Inventaris: alle toestellen in de kolomvolgorde van het sjabloon, met systeem, "niet door ons geleverd" en issue erbij.
   const devLabels = ['Verdieping', 'Fysieke locatie', 'Zone / toestel', 'Systeem', 'Merk', 'Model', 'Serienummer', 'Niet door ons geleverd',
     'IP-adres', 'MAC-adres', 'Patchpunt', 'Switch', 'Poort', 'Switchlocatie', 'Projectfase', 'Opmerkingen', 'Issue'];
-  const devRow = (r) => [r.floor, r.room, r.zone, r.system, r.brand, r.model, r.serial, r.notOurs ? 'Ja' : '', r.ip, r.mac, r.patch,
-    r.switch, r.port, r.switchLoc, r.phase, r.note, issueOf(r.issue)?.label ?? ''];
+  const all = rowsOf(d, c.id);
+  // Switch en switchlocatie: van de gekoppelde switch (altijd actueel), anders zoals ingevuld.
+  const devRow = (r) => {
+    const sw = switchOf(all, r);
+    return [r.floor, r.room, r.zone, r.system, r.brand, r.model, r.serial, r.notOurs ? 'Ja' : '', r.ip, r.mac, r.patch,
+      sw ? switchName(sw) : r.switch, r.port, sw ? switchLocOf(all, sw) : r.switchLoc, r.phase, r.note, issueOf(r.issue)?.label ?? ''];
+  };
   const inv = [title(c.name + ' · Inventaris'), head(devLabels), ...sorted('device', rowsOf(d, c.id, 'device')).map(devRow)];
 
   // Patchlijst: per patchlat een blok met alle poorten (A1, A2…) en het toestel op dat patchpunt.

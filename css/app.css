@@ -1444,7 +1444,7 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .icon-btn.rot-down .icon { transform: rotate(-90deg); }
 .seg.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .seg.three button { font-size: 13.5px; padding: 0 2px; }
-.rk-pgrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; max-height: 236px; overflow-y: auto; overscroll-behavior: contain; padding: 1px; }
+.rk-pgrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 1px; }
 @media (min-width: 500px) { .rk-pgrid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
 .pg.fill { background: var(--accent-bg); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .rk-exp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -1467,3 +1467,45 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .field-help.rk-status { color: var(--green-fg); font-weight: 600; }
 .field-help.rk-status.no { color: var(--red-fg); }
 .rk-body.small .rk-el { line-height: 1; }
+
+/* ---- 1.38: tabbladen op de gsm in één lage rij: iconen, enkel het gekozen tabblad met zijn naam (op een heel smal
+   scherm enkel iconen). Het aantal staat dan in de lijst zelf. */
+@media (max-width: 600px) {
+  .ctabs { display: flex; gap: 2px; padding: 3px; }
+  .ctabs button { flex: 1 1 0; flex-direction: row; justify-content: center; gap: 6px; min-width: 32px; min-height: 46px; padding: 0 2px; }
+  .ctabs button .ctab-l { display: none; }
+  .ctabs button.on { flex: 0 1 auto; min-width: 46px; padding: 0 12px; }
+  .ctabs button.on .ctab-l { display: block; font-size: 13px; letter-spacing: 0; min-width: 0; }
+  .ctabs button.on .ctab-n { display: none; }
+  .ctab-n { top: -8px; left: 12px; min-width: 17px; height: 17px; line-height: 17px; padding: 0 4px; font-size: 10.5px; }
+  .ctab-icon .icon { width: 22px; height: 22px; }
+}
+@media (max-width: 360px) {
+  .ctabs button.on .ctab-l { display: none; }
+  .ctabs button.on { flex: 1 1 0; padding: 0 2px; }
+}
+
+/* voorstellen onder een veld (bestaande waarden): een lijstje dat over de rest valt, zodat niets verspringt */
+.field { position: relative; }
+.sugg { position: absolute; z-index: 30; top: 100%; left: 0; min-width: 100%; max-width: min(320px, 86vw); margin-top: 4px; display: flex; flex-direction: column;
+  padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 10px 28px rgba(0, 0, 0, .22); }
+.sugg-chip { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--text);
+  font: inherit; font-size: 15px; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sugg-chip + .sugg-chip { border-top: 1px solid var(--line); border-radius: 0; }
+.sugg-chip span { color: var(--sub); font-size: 12px; }
+.sugg-chip:active { background: var(--hover); }
+@media (hover: hover) and (pointer: fine) { .sugg-chip:hover { background: var(--hover); } }
+.fgrid .field:nth-child(2n) .sugg { left: auto; right: 0; }
+.chip-wrap.tight { gap: 6px; }
+.chip-wrap.tight .fchip { height: 32px; padding: 0 12px; font-size: 13.5px; }
+
+/* gekozen switch (of een knop om er een te kiezen) */
+.pick-choose { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; border: 1.5px dashed var(--accent); border-radius: 12px;
+  background: var(--accent-bg); color: var(--accent); font: inherit; font-weight: 700; font-size: 15px; text-align: left; cursor: pointer; }
+.pick-choose > span { flex: 1; }
+.pick-card { display: flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding-right: 4px; }
+.pick-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 4px 8px 12px; border: 0; background: none;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pick-main.static { cursor: default; }
+.pick-main .link-btn { flex: none; font-weight: 600; }
+.pick-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }

@@ -68,7 +68,7 @@ const RULES = [
   ['tuner', /tuner|\bcd\b|\bdab\b|radio|blu-?ray|\bdvd\b|denon|tascam|marantz|cassette/],
   ['switch', /switch|catalyst|\bc9[2-5]00|\bsg\d{3}|\bcbs\d{3}|\bm4[2-3]50|\bgs\d{3}|\busw|aruba|procurve|netgear|\bpoe\b|\bcisco\b/],
 ];
-const BY_SYSTEM = [[/netwerk|network/, 'switch'], [/aansturing|bediening/, 'control'], [/signage|monitor|video/, 'player'], [/audio/, 'dsp']];
+const BY_SYSTEM = [[/^switch/, 'switch'], [/netwerk|network/, 'firewall'], [/aansturing|bediening/, 'control'], [/signage|monitor|video/, 'player'], [/audio/, 'dsp']];
 
 /** Tekening die de app kiest voor een element. [row] = het toestel (voor een toestel). */
 export function autoLook(el, row) {
@@ -333,7 +333,10 @@ const DRAW = {
   switch(c) {
     const p = pen();
     const { x, y, w, h, uh, rnd, opt } = c;
-    const n = Math.max(1, Math.min(96, opt.portCount || 24));
+    const n = Math.max(1, Math.min(50, opt.ports?.length || opt.portCount || 24));
+    // Poorten in gebruik (toestellen op deze switch): stekker erin en groen lampje; de andere leeg en uit.
+    // Zonder gegevens: lampjes zoals bij een switch die draait.
+    const known = Array.isArray(opt.ports);
     // Indeling: tot 12 poorten op één rij, meer op twee rijen; per groep van 6 (of 4 bij 8 en 16 poorten).
     const rows = n > 12 ? 2 : 1;
     const per = Math.ceil(n / rows);
@@ -360,10 +363,13 @@ const DRAW = {
       for (let i = 0; i < count; i++) {
         const px = xs + i * (pw + gap) + Math.floor(i / group) * (groupGap - gap);
         const py = y0 + r * ph * (1 + rowGap);
-        rj45(p, px, py, pw, ph, { down: r === 0 || rows === 1 });
+        // Nummering zoals op een echte switch: bij twee rijen oneven boven, even onder.
+        const num = rows === 2 ? i * 2 + r + 1 : i + 1;
+        const on = known && !!opt.ports[num - 1];
+        rj45(p, px, py, pw, ph, { down: r === 0 || rows === 1, plug: on ? '#3aa6e0' : null });
         if (ph >= 4.5) {
           const v = rnd();
-          const col = v < 0.55 ? LED.green : v < 0.63 ? LED.amber : LED.off;
+          const col = known ? (on ? LED.green : LED.off) : v < 0.55 ? LED.green : v < 0.63 ? LED.amber : LED.off;
           const lsz = ph * 0.2;
           p.add(col, R(px + pw * 0.06, r === 0 ? py - lsz - ph * rowGap * 0.12 : py + ph + ph * rowGap * 0.12, lsz, lsz * 0.8));
         }

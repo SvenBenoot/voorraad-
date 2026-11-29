@@ -4,8 +4,8 @@
 // PDF: A4 staand, één blad per rack (met vervolgbladen als de lijst lang is). Afbeelding: alle racks onder elkaar.
 import { buildPdf, canvasBlob } from './files.js';
 import { TYPES, sideOn, facesOf, topOf, rangeLabel, uLabel, freeU, faceLabel } from './racks.js';
-import { patchMap, portUsed, panelName } from './clients.js';
-import { elInfo, shelfItems } from './screens/racks.js';
+import { portUsed, panelName } from './clients.js';
+import { elInfo, shelfItems, linksOf, switchPortsOpt } from './screens/racks.js';
 import { rackArt, artImage } from './rack-art.js';
 
 const W = 1240; // A4 aan 150 dpi
@@ -88,7 +88,7 @@ const elBox = (e, face, bx, y, H, rowH) => ({
 /** Tekeningen van de elementen van een rack, al ingeladen als afbeelding: Map id → { art, img }. */
 async function rackArts(rack, rows, rowH) {
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const links = patchMap(rows);
+  const links = linksOf(rows);
   const out = new Map();
   await Promise.all(rack.items.map(async (e) => {
     const info = elInfo(e, byId, links);
@@ -97,6 +97,8 @@ async function rackArts(rack, rows, rowH) {
     if (ew < 24 || eh < 6) return;
     const opt = { named: true };
     if (e.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
+    const sp = switchPortsOpt(e, info);
+    if (sp) opt.ports = sp;
     if (e.type === 'shelf') opt.items = shelfItems(e, info);
     if ((e.type === 'blank' || e.type === 'cable') && !e.label) opt.named = false;
     const art = rackArt(e, info.row, ew, eh, opt);
@@ -307,7 +309,7 @@ function layout(rack, listLen, room) {
 
 function drawRack(ctx, rack, rows, y0, rowH, arts) {
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const links = patchMap(rows);
+  const links = linksOf(rows);
   const total = 2 * (FACE_W + 2 * RAIL) + 70;
   const x0 = (W - total) / 2;
   drawFace(ctx, rack, 'front', x0, y0 + 50, rowH, byId, links, arts);
