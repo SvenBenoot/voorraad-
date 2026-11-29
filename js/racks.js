@@ -63,10 +63,63 @@ export function normItems(list, height) {
     };
     // Eigen gekozen tekening (sinds 1.36); leeg = automatisch.
     if (x.look && typeof x.look === 'string' && type !== 'panel' && type !== 'shelf') el.look = x.look.slice(0, 20);
-    if (type === 'shelf') el.refs = [...new Set((Array.isArray(x.refs) ? x.refs : []).map(str).filter(Boolean))].slice(0, 40);
+    if (type === 'shelf') {
+      el.refs = [...new Set((Array.isArray(x.refs) ? x.refs : []).map(str).filter(Boolean))].slice(0, 40);
+      // Plaats en breedte van elk toestel op de plank, in twaalfden van de breedte (sinds 1.37): { id: [x, w] }.
+      const sp = x.spots && typeof x.spots === 'object' ? x.spots : {};
+      el.spots = {};
+      for (const id of el.refs) {
+        const v = sp[id];
+        if (Array.isArray(v) && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[0] >= 0 && v[1] >= 1 && v[0] + v[1] <= SHELF_COLS) el.spots[id] = [v[0], v[1]];
+      }
+    }
     out.push(el);
   });
   return out;
+}
+
+// ---- plank
+
+/** Een plank is in twaalf stukken verdeeld: een toestel neemt er 3 (¼), 4 (⅓), 6 (½)… */
+export const SHELF_COLS = 12;
+export const SHELF_WIDTHS = [{ w: 3, label: '¼' }, { w: 4, label: '⅓' }, { w: 6, label: '½' }, { w: 8, label: '⅔' }, { w: 9, label: '¾' }, { w: 12, label: 'Vol' }];
+export const shelfWidthLabel = (w) => SHELF_WIDTHS.find((x) => x.w === w)?.label ?? `${w}/12`;
+
+/**
+ * Plaats van de toestellen op een plank, van links naar rechts: [{ id, x, w }] in twaalfden. Een toestel zonder (geldige)
+ * plaats komt in het grootste vrije stuk, hoogstens ¼ breed; is er geen plaats meer, dan w = 0.
+ */
+export function shelfLayout(el) {
+  const used = Array(SHELF_COLS).fill(false);
+  const isFree = (x, w) => x >= 0 && x + w <= SHELF_COLS && used.slice(x, x + w).every((u) => !u);
+  const take = (x, w) => { for (let i = x; i < x + w; i++) used[i] = true; };
+  const out = [];
+  const later = [];
+  for (const id of el.refs ?? []) {
+    const sp = el.spots?.[id];
+    if (sp && isFree(sp[0], sp[1])) { out.push({ id, x: sp[0], w: sp[1] }); take(sp[0], sp[1]); } else later.push(id);
+  }
+  for (const id of later) {
+    const g = shelfGaps(used)[0];
+    if (!g) { out.push({ id, x: SHELF_COLS, w: 0 }); continue; }
+    const w = Math.min(g.w, 3);
+    out.push({ id, x: g.x, w });
+    take(g.x, w);
+  }
+  return out.sort((a, b) => a.x - b.x);
+}
+
+/** Vrije stukken op een plank, grootste eerst: [{ x, w }]. [used] = bezette twaalfden. */
+export function shelfGaps(used) {
+  const gaps = [];
+  for (let x = 0; x < SHELF_COLS;) {
+    if (used[x]) { x++; continue; }
+    let e = x;
+    while (e < SHELF_COLS && !used[e]) e++;
+    gaps.push({ x, w: e - x });
+    x = e;
+  }
+  return gaps.sort((a, b) => b.w - a.w || a.x - b.x);
 }
 
 // ---- plaats in het rack
