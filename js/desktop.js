@@ -123,7 +123,7 @@ function Sidebar({ path }) {
   const switchTo = (to) => { const m = MODULES.find((x) => x[0] === to); if (to !== lastModule) home(m[2]); };
   return html`<nav class="side" aria-label="Menu">
     <a href="#/start" class="side-brand" title="Start" onClick=${(e) => { e.preventDefault(); toStart(); }}>
-      <img src="img/logo-doos.svg" alt="" width="32" height="32" />
+      <img src="img/logo.svg" alt="" width="32" height="32" />
       <span>${MODULES.find((x) => x[0] === lastModule)[1]}</span>
     </a>
     <div class="seg side-switch four" role="group" aria-label="Onderdeel">

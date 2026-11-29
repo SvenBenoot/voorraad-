@@ -334,7 +334,7 @@ const today = () => new Date().toLocaleDateString('nl-BE', { day: 'numeric', mon
  */
 export async function drawingPng(svg, title, rows, name, { sub = '', accent = false } = {}) {
   const W = 1400, pad = 64, S = 2;
-  const logo = await loadImage('img/logo-doos.svg').catch(() => null);
+  const logo = await loadImage('img/logo.svg').catch(() => null);
   const drawW = W - 2 * pad - 80;
   const { img, h: dh } = await svgImage(svg, drawW, PAPER);
   const head = 190, cardH = dh + 80;
@@ -372,7 +372,7 @@ export async function drawingPng(svg, title, rows, name, { sub = '', accent = fa
   g.fillStyle = '#e4eaed'; g.fillRect(pad, fy - 40, W - 2 * pad, 2);
   g.textAlign = 'left'; g.fillStyle = '#8a979f'; g.font = `400 22px ${FONT}`;
   g.fillText(`Maten op schaal · ${today()}`, pad, fy);
-  g.textAlign = 'right'; g.fillStyle = '#207088'; g.font = `600 22px ${FONT}`; g.fillText('Voorraad · Afmetingen', W - pad, fy);
+  g.textAlign = 'right'; g.fillStyle = '#207088'; g.font = `600 22px ${FONT}`; g.fillText('Toolbox · Afmetingen', W - pad, fy);
 
   const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
   return new File([blob], (name.replace(/[^\w\- ]+/g, '').trim() || 'afmetingen') + '.png', { type: 'image/png' });

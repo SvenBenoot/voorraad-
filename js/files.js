@@ -56,7 +56,7 @@ export async function makeBackup() {
     'instellingen.json': strToU8(JSON.stringify(settings, null, 2)),
   };
   const zipped = zipSync(files, { level: 6 });
-  return new File([zipped], `voorraad-${stamp()}.zip`, { type: 'application/zip' });
+  return new File([zipped], `toolbox-${stamp()}.zip`, { type: 'application/zip' });
 }
 
 /** Leest een reservekopie (van deze web-app of van de Android-app). Gooit een fout als het geen reservekopie is. */
