@@ -6,6 +6,7 @@ import { buildPdf, canvasBlob } from './files.js';
 import { TYPES, sideOn, facesOf, topOf, rangeLabel, uLabel, freeU, faceLabel } from './racks.js';
 import { patchMap, portUsed, panelName } from './clients.js';
 import { elInfo } from './screens/racks.js';
+import { rackArt, artImage } from './rack-art.js';
 
 const W = 1240; // A4 aan 150 dpi
 const PAGE_H = 1754;
@@ -76,7 +77,78 @@ function listRows(rack, byId) {
 }
 
 /** Eén kant van het rack tekenen vanaf (x, y) = linkerbovenhoek van de linkerrail. */
-function drawFace(ctx, rack, face, x, y, rowH, byId, links) {
+/** Afmetingen van een element op het blad. */
+const elBox = (e, face, bx, y, H, rowH) => ({
+  ex: bx + (sideOn(e, face) === 'right' ? FACE_W / 2 : 0) + 2,
+  ew: (e.w === 'full' ? FACE_W : FACE_W / 2) - 4,
+  ey: y + (H - topOf(e)) * rowH + 1.5,
+  eh: e.h * rowH - 3,
+});
+
+/** Tekeningen van de elementen van een rack, al ingeladen als afbeelding: Map id → { art, img }. */
+async function rackArts(rack, rows, rowH) {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const links = patchMap(rows);
+  const out = new Map();
+  await Promise.all(rack.items.map(async (e) => {
+    const info = elInfo(e, byId, links);
+    if (info.missing) return;
+    const { ew, eh } = elBox(e, e.face, 0, 0, rack.height, rowH);
+    if (ew < 24 || eh < 6) return;
+    const opt = { named: true };
+    if (e.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
+    if (e.type === 'shelf') opt.count = info.on?.length ?? 0;
+    if ((e.type === 'blank' || e.type === 'cable') && !e.label) opt.named = false;
+    const art = rackArt(e, info.row, ew, eh, opt);
+    const img = await artImage(art.svg);
+    if (img) out.set(e.id, { art, img, info });
+  }));
+  return out;
+}
+
+/** Naam op het naamplaatje van een element met tekening. */
+function drawArtText(ctx, e, a, ex, ey, ew, eh, rowH) {
+  const { art, info } = a;
+  const fs = Math.max(9, Math.min(17, rowH * 0.56));
+  const light = art.light;
+  const tx = ex + art.plate.lx;
+  const max = art.plate.lw;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  if (max > 0) {
+    let x = tx;
+    const p = e.type === 'panel' ? info.row : null;
+    if (p?.prefix) {
+      ctx.font = `700 ${fs}px ${MONO}`;
+      const bw = ctx.measureText(p.prefix).width + 8;
+      ctx.fillStyle = '#14272F';
+      ctx.fillRect(x, ey + eh / 2 - fs * 0.68, bw, fs * 1.36);
+      ctx.fillStyle = '#5fd3c0';
+      ctx.fillText(p.prefix, x + 4, ey + eh / 2 + 0.5);
+      x += bw + 5;
+    }
+    const title = p ? p.name || panelName(p) : e.type === 'shelf' ? e.label || 'Plank' : info.title;
+    const sub = p ? `${info.used}/${p.size} in gebruik` : e.type === 'shelf' ? '' : info.sub;
+    const two = eh >= fs * 2.6 && sub;
+    ctx.fillStyle = light ? '#eef2f5' : '#1d2327';
+    ctx.font = `600 ${fs}px ${FONT}`;
+    ctx.fillText(fit(ctx, title, tx + max - x), x, two ? ey + eh / 2 - fs * 0.6 : ey + eh / 2 + 0.5);
+    if (two) {
+      ctx.fillStyle = light ? '#aab6be' : '#4c5760';
+      ctx.font = `400 ${fs * 0.84}px ${FONT}`;
+      ctx.fillText(fit(ctx, sub, tx + max - x), x, ey + eh / 2 + fs * 0.62);
+    }
+  }
+  art.boxes.forEach((b, i) => {
+    const r = info.on?.[i];
+    if (!r) return;
+    ctx.fillStyle = '#e3e9ed';
+    ctx.font = `600 ${fs * 0.82}px ${FONT}`;
+    ctx.fillText(fit(ctx, r.zone || join(r.brand, r.model) || 'Toestel', b.w - 6), ex + b.x + 3, ey + eh - Math.max(fs * 0.7, rowH * 0.45));
+  });
+}
+
+function drawFace(ctx, rack, face, x, y, rowH, byId, links, arts) {
   const H = rack.height;
   const bx = x + RAIL;
   const bh = H * rowH;
@@ -113,10 +185,13 @@ function drawFace(ctx, rack, face, x, y, rowH, byId, links) {
   for (const e of rack.items.filter((it) => facesOf(it).includes(face))) {
     const rear = e.face !== face;
     const info = elInfo(e, byId, links);
-    const ex = bx + (sideOn(e, face) === 'right' ? FACE_W / 2 : 0) + 2;
-    const ew = (e.w === 'full' ? FACE_W : FACE_W / 2) - 4;
-    const ey = y + (H - topOf(e)) * rowH + 1.5;
-    const eh = e.h * rowH - 3;
+    const { ex, ew, ey, eh } = elBox(e, face, bx, y, H, rowH);
+    const a = !rear && arts?.get(e.id);
+    if (a) {
+      ctx.drawImage(a.img, ex, ey, ew, eh);
+      drawArtText(ctx, e, a, ex, ey, ew, eh, rowH);
+      continue;
+    }
     ctx.fillStyle = rear ? hatch(ctx) : info.missing ? '#ffffff' : C.fill[e.type];
     ctx.fillRect(ex, ey, ew, eh);
     ctx.strokeStyle = info.missing ? C.red : rear ? '#b5c0c6' : C.edge[e.type];
@@ -229,13 +304,13 @@ function layout(rack, listLen, room) {
   return { rowH, drawH: 50 + rack.height * rowH + 8 };
 }
 
-function drawRack(ctx, rack, rows, y0, rowH) {
+function drawRack(ctx, rack, rows, y0, rowH, arts) {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const links = patchMap(rows);
   const total = 2 * (FACE_W + 2 * RAIL) + 70;
   const x0 = (W - total) / 2;
-  drawFace(ctx, rack, 'front', x0, y0 + 50, rowH, byId, links);
-  drawFace(ctx, rack, 'back', x0 + FACE_W + 2 * RAIL + 70, y0 + 50, rowH, byId, links);
+  drawFace(ctx, rack, 'front', x0, y0 + 50, rowH, byId, links, arts);
+  drawFace(ctx, rack, 'back', x0 + FACE_W + 2 * RAIL + 70, y0 + 50, rowH, byId, links, arts);
 }
 
 function blank(h) {
@@ -248,7 +323,17 @@ function blank(h) {
 }
 
 /** PDF: per rack een A4-blad (plus vervolgbladen voor een lange lijst). */
-export async function rackPdf(client, racks, rows) {
+export async function rackPdf(client, racks, rows, withArt = true) {
+  try {
+    return await makePdf(client, racks, rows, withArt);
+  } catch (err) {
+    // Lukt het niet met de tekeningen (oudere browsers), dan zonder.
+    if (withArt) return makePdf(client, racks, rows, false);
+    throw err;
+  }
+}
+
+async function makePdf(client, racks, rows, withArt) {
   const pages = [];
   for (const rack of racks) {
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -257,7 +342,7 @@ export async function rackPdf(client, racks, rows) {
     drawHead(ctx, client, rack, M - 20, false);
     const top = M + 100;
     const { rowH, drawH } = layout(rack, list.length, PAGE_H - top - M);
-    drawRack(ctx, rack, rows, top, rowH);
+    drawRack(ctx, rack, rows, top, rowH, withArt ? await rackArts(rack, rows, rowH) : null);
     let next = list.length ? drawTable(ctx, list, 0, top + drawH + 40, PAGE_H - M) : 0;
     if (!list.length) { ctx.fillStyle = C.sub; ctx.font = `400 18px ${FONT}`; ctx.textAlign = 'left'; ctx.fillText('Nog niets in dit rack.', M, top + drawH + 60); }
     pages.push({ jpg: new Uint8Array(await (await canvasBlob(canvas, 'image/jpeg', 0.9)).arrayBuffer()), w: W, h: PAGE_H });
@@ -273,7 +358,16 @@ export async function rackPdf(client, racks, rows) {
 }
 
 /** Afbeelding: alle gekozen racks onder elkaar, elk met de volledige lijst. */
-export async function rackPng(client, racks, rows) {
+export async function rackPng(client, racks, rows, withArt = true) {
+  try {
+    return await makePng(client, racks, rows, withArt);
+  } catch (err) {
+    if (withArt) return makePng(client, racks, rows, false);
+    throw err;
+  }
+}
+
+async function makePng(client, racks, rows, withArt) {
   const parts = racks.map((rack) => {
     const byId = new Map(rows.map((r) => [r.id, r]));
     const list = listRows(rack, byId);
@@ -294,7 +388,7 @@ export async function rackPng(client, racks, rows) {
   let y = M - 20;
   for (const p of parts) {
     drawHead(ctx, client, p.rack, y, false);
-    drawRack(ctx, p.rack, rows, y + 120, p.rowH);
+    drawRack(ctx, p.rack, rows, y + 120, p.rowH, withArt ? await rackArts(p.rack, rows, p.rowH) : null);
     const ty = y + 120 + p.drawH + 40;
     if (p.list.length) drawTable(ctx, p.list, 0, ty, Infinity);
     else { ctx.fillStyle = C.sub; ctx.font = `400 18px ${FONT}`; ctx.textAlign = 'left'; ctx.fillText('Nog niets in dit rack.', M, ty + 20); }

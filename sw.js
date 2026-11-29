@@ -1,12 +1,12 @@
 // ---- Offline werken
 // Alle bestanden van de app worden bij de eerste keer bewaard, zodat de app ook zonder internet opent
 // (in de bestelwagen, in een kelder…). Nieuwe versie = CACHE-naam ophogen (zelfde als js/version.js).
-const CACHE = 'voorraad-1.35.0';
+const CACHE = 'voorraad-1.36.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/desktop.js', 'js/render3d.js', 'js/projects-ui.js', 'js/sketch.js', 'js/rich.js', 'js/editor.js', 'js/files.js', 'js/icons.js', 'js/material.js', 'js/qr.js', 'js/router.js',
   'js/brands.js', 'js/categories.js', 'js/storage.js', 'js/cloud.js', 'js/cloud-card.js', 'js/catalog.js', 'js/catalog-import.js', 'js/scanner.js', 'js/store.js', 'js/ui.js', 'js/version.js', 'data/catalogus.json',
-  'js/clients.js', 'js/clients-export.js', 'js/vault.js', 'js/screens/clients.js', 'js/racks.js', 'js/rack-export.js', 'js/screens/racks.js',
+  'js/clients.js', 'js/clients-export.js', 'js/vault.js', 'js/screens/clients.js', 'js/racks.js', 'js/rack-export.js', 'js/rack-art.js', 'js/screens/racks.js',
   'js/screens/catalog.js', 'js/screens/start.js', 'js/screens/devices.js', 'js/screens/projects.js', 'js/screens/sketch.js', 'js/screens/edit.js', 'js/screens/home.js', 'js/screens/item.js', 'js/screens/restock.js', 'js/screens/scan.js', 'js/screens/settings.js', 'js/screens/trash.js', 'js/screens/usage.js',
   'lib/fflate.js', 'lib/jsQR.js', 'lib/preact-htm.js', 'lib/qrcode.mjs', 'lib/zxing.min.js',
   'lib/firebase/firebase-app.js', 'lib/firebase/firebase-auth.js', 'lib/firebase/firebase-firestore.js',

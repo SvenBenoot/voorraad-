@@ -1315,12 +1315,44 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .rk-shelf { flex: 1; min-width: 0; display: flex; gap: 4px; overflow: hidden; }
 .rk-sd { flex: 0 1 auto; padding: 0 6px; border-radius: 4px; background: var(--card); border: 1px solid var(--line); font-size: .9em; line-height: 1.4; }
 .rk-warn { flex: none; color: var(--red-bd); }
+/* elementen met een tekening van de frontplaat (rack-art.js) */
+.rk-el.art { padding: 0; border: 0; background: transparent; box-shadow: none; border-radius: 2px; }
+.rk-art { position: absolute; inset: 0; pointer-events: none; line-height: 0; }
+.rk-art svg { display: block; }
+.rk-plate { position: absolute; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; min-width: 0; overflow: hidden; }
+.rk-pline { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.rk-el.art .rk-t { font-weight: 650; }
+.rk-el.plate-light { color: #eef2f5; text-shadow: 0 1px 1px rgba(0, 0, 0, .55); }
+.rk-el.plate-light .rk-s { color: #aab6be; }
+.rk-el.plate-dark { color: #1d2327; }
+.rk-el.plate-dark .rk-s { color: #4c5760; }
+.rk-boxname { position: absolute; bottom: calc(var(--rh) * .2); font-size: .86em; font-weight: 600; color: #e3e9ed; text-shadow: 0 1px 1px rgba(0, 0, 0, .6); }
+.rk-warn-art { position: absolute; top: 2px; right: 16px; }
+.rk-el.art::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.rk-el.art.issue::after { box-shadow: inset 0 0 0 2px var(--red-bd); }
+.rk-el.art.bad::after { box-shadow: inset 0 0 0 2px var(--red-bd); background: rgba(240, 114, 122, .18); }
+.rk-el.art.hit { box-shadow: 0 0 0 2px #5fd3c0; }
+.rk-view-art { margin: 2px 0 4px; padding: 6px; border-radius: 10px; background: #1c2226; line-height: 0; display: flex; justify-content: center; }
+.rk-view-art svg { max-width: 100%; height: auto; }
+/* uiterlijk kiezen */
+.rk-look-cur { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.rk-look-img { flex: none; display: block; line-height: 0; border-radius: 3px; overflow: hidden; background: #1c2226; padding: 2px; }
+.rk-look-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rk-look-cur .flip { transform: rotate(180deg); }
+.rk-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; max-height: 300px; overflow-y: auto;
+  overscroll-behavior: contain; padding: 2px; }
+.rk-look { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; min-width: 0; }
+.rk-look > span:last-child { max-width: 100%; }
+.rk-look.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-bg); }
 .rk-ghost { position: absolute; z-index: 6; display: flex; align-items: center; padding: 0 8px; border-radius: 3px; pointer-events: none;
   border: 2px dashed #5fd3c0; background: rgba(95, 211, 192, .24); color: #ffffff; font-size: 12px; font-weight: 700; }
 .rk-ghost.no { border-color: #ff9196; background: rgba(240, 114, 122, .28); }
 @media (hover: hover) and (pointer: fine) {
   .rk-slot:hover { background: rgba(77, 182, 214, .2); color: #d4eef6; }
   .rk-el:not(.rear):hover { filter: brightness(1.04); border-color: var(--accent); }
+  .rk-el.art:hover { filter: brightness(1.12); }
   .rk-el { cursor: grab; }
   .rk-li:hover, .rk-opt:hover { background: var(--hover); }
   .rk-chip:not(.on):hover, .rk-loose:hover, .rk-type:not(.on):hover { background: var(--hover); }

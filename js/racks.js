@@ -61,6 +61,8 @@ export function normItems(list, height) {
       ref: type === 'device' || type === 'panel' ? str(x.ref) : '',
       label: str(x.label).slice(0, 120),
     };
+    // Eigen gekozen tekening (sinds 1.36); leeg = automatisch.
+    if (x.look && typeof x.look === 'string' && type !== 'panel' && type !== 'shelf') el.look = x.look.slice(0, 20);
     if (type === 'shelf') el.refs = [...new Set((Array.isArray(x.refs) ? x.refs : []).map(str).filter(Boolean))].slice(0, 40);
     out.push(el);
   });
