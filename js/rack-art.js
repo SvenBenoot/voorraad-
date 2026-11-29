@@ -88,6 +88,12 @@ export function autoLook(el, row) {
   return 'generic';
 }
 
+/** Tekening van een toestel op een shelf: eigen keuze (it.look) als die bestaat, anders automatisch. */
+export function itemLook(it) {
+  if (it?.look && LOOK_KEYS.has(it.look) && looksFor('device').some((l) => l.key === it.look)) return it.look;
+  return autoLook({ type: 'device' }, it?.row);
+}
+
 /** Tekening die echt gebruikt wordt: de eigen keuze als die bij de soort past, anders de automatische. */
 export function lookOf(el, row) {
   if (el.look && LOOK_KEYS.has(el.look) && looksFor(el.type).some((l) => l.key === el.look)) return el.look;
@@ -187,7 +193,10 @@ export function shelfBoxes(w, hpx, hU, items) {
   return (items ?? []).filter((it) => it.w > 0).map((it) => {
     const bx = x0 + (inner * it.x) / 12 + (it.x ? gap / 2 : 0);
     const bw = (inner * it.w) / 12 - (it.x ? gap / 2 : 0) - (it.x + it.w < 12 ? gap / 2 : 0);
-    // Naam links op het toestel; is het smal, dan enkel de naam.
+    // Naam links op het toestel. Is het smal: naam bovenaan en de tekening eronder als het hoog genoeg is
+    // (shelf van 2U), anders enkel de naam.
+    const bh = hpx - Math.max(1.5, Math.min(uh * 0.14, 4)) - Math.max(1.5, uh * 0.1);
+    if (bw < 78 && bw >= 26 && bh >= 40) return { id: it.id, x: bx, w: bw, lx: bx + 3, lw: Math.round(bw - 6), top: Math.min(18, Math.round(bh * 0.34)) };
     const lw = bw >= 78 ? Math.round(bw * 0.46) : bw >= 26 ? Math.round(bw - 6) : 0;
     return { id: it.id, x: bx, w: bw, lx: bx + 3, lw };
   });
@@ -233,7 +242,7 @@ export function rackArt(el, row, w, hpx, opt = {}) {
   const named = opt.named !== false;
   const portsKey = opt.ports ? opt.ports.map((p) => (p ? 1 : 0)).join('') : '';
   if (look === 'switch' && !opt.portCount) opt = { ...opt, portCount: el.type === 'device' && row ? portsOf(row) : 24 };
-  const itemsKey = (opt.items ?? []).map((it) => [it.id, it.x, it.w, it.row?.brand, it.row?.model, it.row?.system, it.row?.zone, it.row?.swPorts].join(',')).join(';');
+  const itemsKey = (opt.items ?? []).map((it) => [it.id, it.x, it.w, it.row?.brand, it.row?.model, it.row?.system, it.row?.zone, it.row?.swPorts, it.look].join(',')).join(';');
   const key = [look, tone, w, hpx, el.h, named, portsKey, opt.portCount ?? 0, itemsKey, el.id].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
@@ -241,10 +250,11 @@ export function rackArt(el, row, w, hpx, opt = {}) {
   const hU = el.h;
   const uh = hpx / hU;
   const plate = plateBox(look, w, hpx, hU, named && look !== 'shelf');
-  const rowOf = new Map((opt.items ?? []).map((it) => [it.id, it.row]));
+  const itOf = new Map((opt.items ?? []).map((it) => [it.id, it]));
+  // Zonder naam (bv. de grote tekening in het overzicht): het hele toestel tekenen, geen plaats voor de naam.
   const boxes = look === 'shelf' ? shelfBoxes(w, hpx, hU, opt.items).map((b) => {
-    const row = rowOf.get(b.id);
-    return { ...b, light: PAL[toneOf(autoLook({ type: 'device' }, row), { type: 'device' }, row)].light };
+    const it = itOf.get(b.id);
+    return { ...b, lw: named ? b.lw : 0, top: named ? b.top : 0, light: PAL[toneOf(itemLook(it), { type: 'device' }, it?.row)].light };
   }) : [];
   let body = '';
   if (w >= 12 && hpx >= 5) {
@@ -923,7 +933,7 @@ const DRAW = {
     const byId = new Map((opt.items ?? []).map((it) => [it.id, it]));
     for (const b of boxes) {
       const it = byId.get(b.id);
-      const look = autoLook({ type: 'device' }, it?.row);
+      const look = itemLook(it);
       const tone = toneOf(look, { type: 'device' }, it?.row);
       const P = PAL[tone];
       const bh = Math.max(4, H - t - Math.max(1.5, uh * 0.1));
@@ -933,11 +943,13 @@ const DRAW = {
       q.add(P.hi, R(b.x + 1, by, b.w - 2, Math.max(0.6, Math.min(1.2, bh * 0.05))));
       q.add(P.lo, R(b.x + 1, by + bh - Math.max(0.6, bh * 0.05), b.w - 2, Math.max(0.6, bh * 0.05)));
       s += q.out();
-      const dx = b.lw ? b.x + b.lw + 6 : b.x + 3;
+      // Naam bovenaan (smal toestel op een hoge shelf): tekening eronder over de hele breedte.
+      const top = b.top || 0;
+      const dx = top || !b.lw ? b.x + 3 : b.x + b.lw + 6;
       const dw = b.x + b.w - 3 - dx;
       const pad = Math.max(1, Math.min(bh * 0.14, 4));
-      if (dw > 8 && b.lw !== b.w - 6) {
-        const cc = { x: dx, y: by + pad, w: dw, h: bh - 2 * pad, uh: Math.min(uh, bh), hU: 1, P, rnd: rng(b.id + look), opt: { portCount: look === 'switch' ? portsOf(it?.row) : 0 }, W, H, ew };
+      if (dw > 8 && (top || b.lw !== b.w - 6)) {
+        const cc = { x: dx, y: by + pad + top, w: dw, h: bh - 2 * pad - top, uh: Math.min(uh, bh), hU: 1, P, rnd: rng(b.id + look), opt: { portCount: look === 'switch' ? portsOf(it?.row) : 0 }, W, H, ew };
         s += (DRAW[look] ?? DRAW.generic)(cc);
       }
     }

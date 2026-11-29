@@ -129,7 +129,7 @@ function drawArtText(ctx, e, a, ex, ey, ew, eh, rowH) {
       ctx.fillText(p.prefix, x + 4, ey + eh / 2 + 0.5);
       x += bw + 5;
     }
-    const title = p ? p.name || panelName(p) : e.type === 'shelf' ? e.label || 'Plank' : info.title;
+    const title = p ? p.name || panelName(p) : e.type === 'shelf' ? e.label || 'Shelf' : info.title;
     const sub = p ? `${info.used}/${p.size} in gebruik` : e.type === 'shelf' ? '' : info.sub;
     const two = eh >= fs * 2.6 && sub;
     ctx.fillStyle = light ? '#eef2f5' : '#1d2327';
@@ -145,9 +145,10 @@ function drawArtText(ctx, e, a, ex, ey, ew, eh, rowH) {
     const r = info.on?.find((x) => x.id === b.id);
     if (!r || !b.lw) return;
     ctx.fillStyle = b.light ? '#e3e9ed' : '#1d2327';
-    ctx.font = `600 ${fs * 0.82}px ${FONT}`;
     const tray = Math.max(1.5, Math.min(rowH * 0.14, 4));
-    ctx.fillText(fit(ctx, r.zone || join(r.brand, r.model) || 'Toestel', b.lw), ex + b.lx, ey + (eh - tray) / 2 + 0.5);
+    ctx.font = `600 ${b.top ? Math.min(fs * 0.82, b.top - 4) : fs * 0.82}px ${FONT}`;
+    // Naam bovenaan bij een smal toestel op een hoge shelf, anders in het midden.
+    ctx.fillText(fit(ctx, r.zone || join(r.brand, r.model) || 'Toestel', b.lw), ex + b.lx, b.top ? ey + 3 + b.top / 2 : ey + (eh - tray) / 2 + 0.5);
   });
 }
 

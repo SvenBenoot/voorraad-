@@ -1328,6 +1328,8 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .rk-el.plate-dark .rk-s { color: #4c5760; }
 .rk-box { position: absolute; top: 0; bottom: clamp(2px, calc(var(--rh) * .14), 4px); padding: 0 0 0 3px; border: 0; background: transparent; cursor: pointer;
   display: flex; align-items: center; font: inherit; color: inherit; text-align: left; min-width: 0; }
+.rk-box.top { align-items: flex-start; }
+.rk-box.top .rk-boxname { line-height: var(--top); margin-top: 3px; font-size: min(.9em, calc(var(--top) - 4px)); }
 .rk-box:focus-visible { outline: 2px solid #5fd3c0; outline-offset: -2px; }
 .rk-boxname { display: block; font-size: .9em; font-weight: 650; color: #eef2f5; text-shadow: 0 1px 1px rgba(0, 0, 0, .6); }
 .rk-boxname.dark { color: #1d2327; text-shadow: none; }

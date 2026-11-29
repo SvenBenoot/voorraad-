@@ -1670,7 +1670,7 @@ function RowView({ clientId, id, onEdit, onDismiss, onRack, onOpen }) {
     const pl = placementOf(rows, r.id);
     if (pl) {
       sections.push({ title: 'Rack', items: [html`<${ViewRow} key="rack" label=${pl.rack.name || 'Rack'}
-        value=${join(rangeLabel(pl.rack, pl.el), pl.shelf ? 'op ' + (pl.el.label || 'plank').toLowerCase() : faceLabel(pl.el.face))}
+        value=${join(rangeLabel(pl.rack, pl.el), pl.shelf ? 'op ' + (pl.el.label || 'shelf').toLowerCase() : faceLabel(pl.el.face))}
         actions=${[onRack && { icon: 'rack', label: 'Toon in rack', onClick: () => onRack(pl) }]} />`] });
     }
   }

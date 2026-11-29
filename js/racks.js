@@ -17,7 +17,7 @@ export const DEFAULT_U = 42;
 export const TYPES = {
   device: { label: 'Toestel', icon: 'devices', h: 1, depth: true, half: true },
   panel: { label: 'Patchlat', icon: 'settings_ethernet', h: 1, depth: false, half: false },
-  shelf: { label: 'Plank', icon: 'rk_shelf', h: 1, depth: true, half: false, hint: 'bv. Vaste plank' },
+  shelf: { label: 'Shelf', icon: 'rk_shelf', h: 1, depth: true, half: false, hint: 'bv. Vaste shelf' },
   blank: { label: 'Blindplaat', icon: 'rk_blank', h: 1, depth: false, half: true, hint: 'bv. Geventileerd' },
   cable: { label: 'Kabelgoot', icon: 'rk_cable', h: 1, depth: false, half: false, hint: 'bv. Borstelpaneel' },
   power: { label: 'Stekkerdoos', icon: 'powerstrip', h: 1, depth: false, half: true, hint: 'bv. PDU 8× schuko' },
@@ -72,6 +72,11 @@ export function normItems(list, height) {
         const v = sp[id];
         if (Array.isArray(v) && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[0] >= 0 && v[1] >= 1 && v[0] + v[1] <= SHELF_COLS) el.spots[id] = [v[0], v[1]];
       }
+      // Eigen gekozen tekening per toestel op de shelf (sinds 1.38.2): { id: look }; ontbreekt = automatisch.
+      const lk = x.looks && typeof x.looks === 'object' ? x.looks : {};
+      const looks = {};
+      for (const id of el.refs) if (typeof lk[id] === 'string' && lk[id]) looks[id] = lk[id].slice(0, 20);
+      if (Object.keys(looks).length) el.looks = looks;
     }
     out.push(el);
   });
