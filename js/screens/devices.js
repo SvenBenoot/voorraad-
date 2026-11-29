@@ -9,7 +9,7 @@ import {
   useData, usePrefs, BrandBar, TopBar, IconButton, Button, Footer, SearchField, FilterChip, Card, EmptyState, ConfirmDialog,
   Dialog, DialogButtons, TextField, plural, toast, fmtDate,
 } from '../ui.js';
-import { go, back, home, toStart } from '../router.js';
+import { go, back, home } from '../router.js';
 import { SyncButton, SyncDialog } from '../cloud-card.js';
 import { Render3D, tvBlocks, barBlocks, VIEWS, fmtLen, drawingPng } from '../render3d.js';
 import { ShareDialog } from './settings.js';
@@ -65,7 +65,6 @@ export function DevicesScreen() {
 
   return html`<div class="screen scr-devices">
     <${BrandBar} title="Afmetingen" many>
-      <${IconButton} icon="grid_view" label="Start" onClick=${toStart} />
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
       <${IconButton} icon="i_add" label="Toestel toevoegen" size=${28} onClick=${() => setCreating(true)} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />

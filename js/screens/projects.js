@@ -9,7 +9,7 @@ import {
   useData, BrandBar, TopBar, IconButton, Button, Footer, SearchField, FilterChip, Card, EmptyState, ConfirmDialog,
   plural, toast, fmtDate,
 } from '../ui.js';
-import { go, back, home, toStart } from '../router.js';
+import { go, back, home } from '../router.js';
 import { SyncButton, SyncDialog } from '../cloud-card.js';
 import {
   projectStats, sortProjects, ProjectCard, NoteRow, NoteDialog, ProjectDialog, SortableList, shareProject, trashNotes,
@@ -75,7 +75,6 @@ export function ProjectsScreen() {
 
   return html`<div class="screen scr-projects">
     <${BrandBar} title="Taken" many>
-      <${IconButton} icon="grid_view" label="Start" onClick=${toStart} />
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
       <${IconButton} icon="i_add" label="Lijst toevoegen" size=${28} onClick=${() => setCreating(true)} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
