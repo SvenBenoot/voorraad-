@@ -196,7 +196,7 @@ export function StartScreen() {
   ];
 
   return html`<div class=${'screen scr-start' + (desktop ? ' start-desk' : '')}>
-    <${BrandBar} title="Start">
+    <${BrandBar} title="Home">
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
     <//>

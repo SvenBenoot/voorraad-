@@ -93,7 +93,7 @@ export function SettingsScreen() {
   };
 
   const themes = [['SYSTEM', 'Volgens systeem'], ['LIGHT', 'Licht'], ['DARK', 'Donker']];
-  const starts = [['/start', 'Keuzescherm'], ['/', 'Inventaris'], ['/taken', 'Taken'], ['/projecten', 'Projecten'], ['/afmetingen', 'Afmetingen']];
+  const starts = [['/start', 'Home'], ['/', 'Inventaris'], ['/taken', 'Taken'], ['/projecten', 'Projecten'], ['/afmetingen', 'Afmetingen']];
   const units = [['mm', 'Millimeter'], ['cm', 'Centimeter']];
   const deletedDevices = data.devices.filter((x) => x.deletedAt).length;
   const projectSorts = [['RECENT', 'Laatst gewijzigd'], ['NAME', 'Naam']];
