@@ -19,6 +19,7 @@ import {
 } from '../racks.js';
 import { ViewRow, Field, Datalist, RowDialog, IssuePill, copyText, openIp, deviceIcon, join, touch } from './clients.js';
 import { rackPng, rackPdf } from '../rack-export.js';
+import { rackArt, looksFor, lookOf, autoLook, lookLabel } from '../rack-art.js';
 
 const HOLD_MS = 350; // vasthouden voor slepen op een aanraakscherm
 const SLOP = 8; // zoveel px mag je vinger bewegen voor het slepen begint (anders is het scrollen)
@@ -91,7 +92,7 @@ function elText(el, byId) {
 
 // Per project: gekozen kant (gsm) en of de zoekbalk open staat; voor alle projecten: vergroot of passend.
 const faceKept = new Map();
-let zoomKept = false;
+let zoomKept = null; // null = standaard: op de gsm groot, op de pc passend
 
 // ---- het tabblad
 
@@ -104,7 +105,7 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
   const side = useMedia('(min-width: 1180px)');
   const [face, setFaceState] = useState(faceKept.get(client.id) ?? 'front');
   const setFace = (f) => { faceKept.set(client.id, f); setFaceState(f); };
-  const [zoom, setZoomState] = useState(zoomKept);
+  const [zoom, setZoomState] = useState(() => zoomKept ?? !window.matchMedia('(min-width: 700px)').matches);
   const setZoom = (z) => { zoomKept = z; setZoomState(z); };
   const [searching, setSearching] = useState(!!query);
   const [fitH, setFitH] = useState(14);
@@ -137,8 +138,10 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   });
-  const canZoom = fitH < 22;
-  const rowH = zoom && canZoom ? 26 : fitH;
+  // Groot: op de gsm 30 px per U (goed leesbaar, met tekening), op de pc 26 px. Passend: het hele rack in beeld.
+  const bigH = wide ? 26 : 30;
+  const canZoom = fitH < bigH - 3;
+  const rowH = zoom && canZoom ? bigH : fitH;
 
   // Tijdens het slepen niet laten scrollen (gsm); moet een niet-passieve listener zijn.
   useEffect(() => {
@@ -358,6 +361,19 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
 /** Eén kant van een rack: rails met U-nummers, vrije U's (tik = plaatsen) en de elementen. */
 function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, gap, dragView, dragging, bodyRef, onEl, onElDown, onElKey, onSlot }) {
   const H = rack.height;
+  // Breedte van het rack in pixels: de tekeningen worden op echte grootte gemaakt (dan blijven cirkels rond).
+  const own = useRef(null);
+  const [bw, setBw] = useState(0);
+  useLayoutEffect(() => {
+    const node = own.current;
+    if (!node) return undefined;
+    const upd = () => setBw((old) => (Math.abs(old - node.clientWidth) < 1 ? old : node.clientWidth));
+    upd();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(upd);
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, []);
   const small = rowH < 13;
   const nums = [];
   for (let u = H; u >= 1; u--) {
@@ -383,7 +399,7 @@ function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, 
     ${title && html`<div class="rk-face-h"><b>${face === 'back' ? 'Achterkant' : 'Voorkant'}</b><span class="small faint">${free}U vrij${gap && gap < free ? ` · max. ${gap}U aaneen` : ''}</span></div>`}
     <div class="rk-frame">
       <div class="rk-rail" aria-hidden="true">${nums}</div>
-      <div class=${'rk-body' + (small ? ' small' : '') + (hits ? ' searching' : '') + (dragging ? ' dragging' : '')} ref=${bodyRef} style=${`height:${H * rowH}px`}>
+      <div class=${'rk-body' + (small ? ' small' : '') + (hits ? ' searching' : '') + (dragging ? ' dragging' : '')} ref=${(nd) => { own.current = nd; bodyRef(nd); }} style=${`height:${H * rowH}px`}>
         ${slots}
         ${els.map((e) => {
           const rear = e.face !== face;
@@ -391,12 +407,13 @@ function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, 
           const cls = ['rk-el', 't-' + e.type, rear && 'rear', info.missing && 'missing', bad.has(e.id) && 'bad', hits && (hits.has(e.id) ? 'hit' : 'dim'),
             dragging === e.id && 'lifted', info.row?.issue === 'open' && 'issue', e.w !== 'full' && 'half'].filter(Boolean).join(' ');
           const px = e.h * rowH;
-          return html`<div key=${e.id + face} data-el=${e.id} class=${cls} style=${box(e)} role="button" tabIndex="0"
+          const art = !rear && !info.missing && bw > 40 ? artFor(e, info, links, (e.w === 'full' ? bw - 4 : bw / 2 - 3), px - 2) : null;
+          return html`<div key=${e.id + face} data-el=${e.id} class=${cls + (art ? ' art ' + (art.light ? 'plate-light' : 'plate-dark') : '')} style=${box(e)} role="button" tabIndex="0"
             title=${join(rangeLabel(rack, e), info.title, info.sub, rear && 'achterkant')}
             aria-label=${join(rangeLabel(rack, e), info.title, rear && 'vanaf de ' + faceLabel(e.face))}
             onPointerDown=${(ev) => onElDown(ev, e)} onClick=${() => onEl(e)} onKeyDown=${(ev) => onElKey(ev, e)}
             onContextMenu=${(ev) => ev.preventDefault()}>
-            <${ElBody} e=${e} info=${info} px=${px} rear=${rear} links=${links} />
+            ${art ? html`<${ArtBody} e=${e} info=${info} px=${px} art=${art} />` : html`<${ElBody} e=${e} info=${info} px=${px} rear=${rear} links=${links} />`}
           </div>`;
         })}
         ${dragView && html`<div class=${'rk-ghost' + (dragView.ok ? '' : ' no')} style=${box(dragView)}>
@@ -405,6 +422,35 @@ function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, 
       <div class="rk-rail right" aria-hidden="true"></div>
     </div>
   </section>`;
+}
+
+/** Tekening van een element (zie rack-art.js), met de gegevens die ze nodig heeft. */
+function artFor(e, info, links, w, hpx) {
+  if (w < 24 || hpx < 6) return null;
+  const opt = { named: true };
+  if (e.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
+  if (e.type === 'shelf') opt.count = info.on?.length ?? 0;
+  if ((e.type === 'blank' || e.type === 'cable') && !e.label) opt.named = false;
+  return rackArt(e, info.row, w, hpx, opt);
+}
+
+/** Element met tekening: de frontplaat, met links de naam en op een plank de namen van de toestellen. */
+function ArtBody({ e, info, px, art }) {
+  const roomy = px >= 34;
+  const { lx, lw } = art.plate;
+  const p = e.type === 'panel' ? info.row : null;
+  return html`<span class="rk-art" dangerouslySetInnerHTML=${{ __html: art.svg }}></span>
+    ${lw > 0 && html`<span class="rk-plate" style=${`left:${lx}px;width:${lw}px`}>
+      ${p ? html`<span class="rk-pline">${p.prefix ? html`<b class="rk-pre mono">${p.prefix}</b>` : null}<span class="rk-t ellipsis">${p.name || panelName(p)}</span></span>`
+        : html`<span class="rk-t ellipsis">${e.type === 'shelf' ? e.label || 'Plank' : info.title}</span>`}
+      ${roomy && !p && e.type !== 'shelf' && info.sub && html`<span class="rk-s ellipsis">${info.sub}</span>`}
+      ${roomy && p && html`<span class="rk-s ellipsis">${info.used}/${p.size} in gebruik</span>`}
+    </span>`}
+    ${art.boxes.map((b, i) => {
+      const r = info.on[i];
+      return html`<span key=${r.id} class="rk-boxname ellipsis" style=${`left:${b.x + 3}px;width:${b.w - 6}px`}>${r.zone || join(r.brand, r.model) || 'Toestel'}</span>`;
+    })}
+    ${info.row?.issue === 'open' && html`<${Icon} name="i_warning" size=${14} cls="rk-warn rk-warn-art" />`}`;
 }
 
 /** Inhoud van een element: icoon, titel en (als er plaats is) een tweede regel of de poorten van een patchlat. */
@@ -614,6 +660,32 @@ function RackDialog({ client, rackId, onDismiss, onSaved }) {
 
 // ---- element plaatsen of wijzigen
 
+/** Uiterlijk van een element kiezen: automatisch (uit merk, model en omschrijving) of zelf een tekening. */
+function LookPick({ v, row, onPick }) {
+  const [open, setOpen] = useState(false);
+  const list = looksFor(v.type);
+  const cur = lookOf(v, row);
+  const auto = autoLook({ ...v, look: '' }, row);
+  const el = { ...v, id: 'preview', h: 1 };
+  const img = (look, w, h) => html`<span class="rk-look-img" dangerouslySetInnerHTML=${{ __html: rackArt(el, row, w, h, { look, named: false }).svg }}></span>`;
+  return html`<div class="field">
+    <span class="field-label">Uiterlijk</span>
+    <button type="button" class="rk-look-cur" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      ${img(cur, 120, 26)}
+      <span class="rk-look-t"><b class="ellipsis">${lookLabel(cur)}</b><span class="small faint">${v.look && v.look === cur ? 'Zelf gekozen' : 'Automatisch'}</span></span>
+      <${Icon} name="i_chev_down" size=${18} cls=${open ? 'flip' : ''} />
+    </button>
+    ${open && html`<div class="rk-looks" role="radiogroup" aria-label="Uiterlijk">
+      ${[{ key: '', label: 'Automatisch' }, ...list].map((l) => {
+        const on = (v.look || '') === l.key || (!l.key && !list.some((x) => x.key === v.look));
+        return html`<button type="button" key=${l.key || 'auto'} role="radio" aria-checked=${on} class=${'rk-look' + (on ? ' on' : '')}
+          onClick=${() => { onPick(l.key); setOpen(false); }}>
+          ${img(l.key || auto, 136, 24)}<span class="ellipsis">${l.key ? l.label : 'Automatisch'}</span></button>`;
+      })}
+    </div>`}
+  </div>`;
+}
+
 /**
  * Een toestel staat standaard over de volle diepte. Tik je op een vrije plaats waar dat niet kan omdat de andere kant
  * daar bezet is, maar wel zonder volle diepte, dan zonder volle diepte (je kunt het nog aanzetten).
@@ -754,7 +826,7 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
     if (type === v.type) return;
     const ref = type === 'panel' && preset.type === 'panel' ? preset.ref ?? '' : type === 'device' && preset.type === 'device' ? preset.ref ?? '' : '';
     const h = type === 'panel' ? panelH(byId.get(ref)) : el?.type === type ? el.h : TYPES[type].h;
-    const n = { ...v, type, ref, refs: [], label: '', depth: TYPES[type].depth, h, w: TYPES[type].half ? (preset.w ?? v.w) : 'full' };
+    const n = { ...v, type, ref, refs: [], label: '', look: '', depth: TYPES[type].depth, h, w: TYPES[type].half ? (preset.w ?? v.w) : 'full' };
     if (aim.current != null) shallowIfNeeded(free, n, aim.current - n.h + 1);
     adjust(n);
   };
@@ -768,6 +840,7 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
   const save = async () => {
     if (needRef || !st.ok) { setTried(true); return; }
     const item = { id: el?.id ?? elemId(), type: v.type, u: cand.u, h: cand.h, face: v.face, w: cand.w, depth: v.depth, ref: v.ref, label: v.label.trim() };
+    if (v.look && looksFor(v.type).some((l) => l.key === v.look)) item.look = v.look;
     if (v.type === 'shelf') item.refs = v.refs;
     if (v.type !== 'device' && v.type !== 'panel') item.ref = '';
     // Een toestel of patchlat staat maar op één plaats: van een vorige plaats (ander rack, andere plank) weghalen.
@@ -816,6 +889,7 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
       ${v.type !== 'device' && v.type !== 'panel' && html`<div class="fgrid">
         <${Field} f=${{ key: 'label', label: 'Omschrijving', hint: T.hint, wide: true }} value=${v.label} onInput=${(x) => setV({ ...v, label: x })} />
       </div>`}
+      ${looksFor(v.type).length > 0 && html`<${LookPick} v=${v} row=${byId.get(v.ref)} onPick=${(look) => setV({ ...v, look })} />`}
       <section class="rk-pos">
         <${MiniRack} rack=${free} cand=${cand} except=${el?.id} ok=${st.ok}
           onPick=${(top) => moveTo(top - cand.h + 1)} />
@@ -881,6 +955,16 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
 }
 
 // ---- element bekijken (enkel lezen)
+
+/** Grote tekening van een element bovenaan het overzicht (zonder naam, die staat al in de titel). */
+function viewArt(el, info, links) {
+  const hpx = Math.min(4, el.h) * 34;
+  const w = el.w === 'full' ? 340 : 200;
+  const opt = { named: false };
+  if (el.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
+  if (el.type === 'shelf') opt.count = 0;
+  return rackArt({ ...el, h: Math.min(4, el.h) }, info.row, w, hpx, opt).svg;
+}
 
 function ElementView({ client, rackId, elId, onDismiss, onEdit, onDevice, onPort, onPanel }) {
   const data = useData();
@@ -963,6 +1047,7 @@ function ElementView({ client, rackId, elId, onDismiss, onEdit, onDevice, onPort
           <div class="sub">${join(el.type === 'device' ? info.row && !info.row.zone ? '' : info.what : T.label, rack.name)}</div></div>
       </div>
       <div class="chips">${pills}</div>
+      ${!info.missing && html`<div class="rk-view-art" dangerouslySetInnerHTML=${{ __html: viewArt(el, info, links) }}></div>`}
       ${body}
       ${!info.missing && (el.type === 'device' || el.type === 'panel') && html`<div class="btn-row wrap">
         ${el.type === 'device' && html`<${Button} icon="i_info" onClick=${() => onDevice(r)}>Alle gegevens<//>`}
