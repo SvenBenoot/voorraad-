@@ -618,6 +618,11 @@ button.check.on { background: var(--brand-diag); color: var(--on-brand); }
 .module-card::after { content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle, color-mix(in srgb, var(--brand1) calc(var(--glow) * 120%), transparent), transparent 70%); }
 .module-card:active { transform: scale(.985); }
+/* tegels verslepen (lang drukken) */
+.module-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.module-grid.sorting .module-card { transition: transform .18s ease-out; }
+.module-grid.sorting .module-card.lifted { transition: none; z-index: 3; border-color: var(--border); box-shadow: 0 18px 40px -16px rgba(0, 0, 0, .55); cursor: grabbing; }
+.module-grid.snap .module-card { transition: none !important; }
 .module-icon { width: 64px; height: 64px; border-radius: 18px; background: #14272F; display: flex; align-items: center; justify-content: center; flex: none;
   box-shadow: 0 8px 20px -10px var(--brand1); }
 .module-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
