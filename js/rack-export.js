@@ -5,7 +5,7 @@
 import { buildPdf, canvasBlob } from './files.js';
 import { TYPES, sideOn, facesOf, topOf, rangeLabel, uLabel, freeU, faceLabel } from './racks.js';
 import { patchMap, portUsed, panelName } from './clients.js';
-import { elInfo } from './screens/racks.js';
+import { elInfo, shelfItems } from './screens/racks.js';
 import { rackArt, artImage } from './rack-art.js';
 
 const W = 1240; // A4 aan 150 dpi
@@ -97,7 +97,7 @@ async function rackArts(rack, rows, rowH) {
     if (ew < 24 || eh < 6) return;
     const opt = { named: true };
     if (e.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
-    if (e.type === 'shelf') opt.count = info.on?.length ?? 0;
+    if (e.type === 'shelf') opt.items = shelfItems(e, info);
     if ((e.type === 'blank' || e.type === 'cable') && !e.label) opt.named = false;
     const art = rackArt(e, info.row, ew, eh, opt);
     const img = await artImage(art.svg);
@@ -139,12 +139,13 @@ function drawArtText(ctx, e, a, ex, ey, ew, eh, rowH) {
       ctx.fillText(fit(ctx, sub, tx + max - x), x, ey + eh / 2 + fs * 0.62);
     }
   }
-  art.boxes.forEach((b, i) => {
-    const r = info.on?.[i];
-    if (!r) return;
-    ctx.fillStyle = '#e3e9ed';
+  art.boxes.forEach((b) => {
+    const r = info.on?.find((x) => x.id === b.id);
+    if (!r || !b.lw) return;
+    ctx.fillStyle = b.light ? '#e3e9ed' : '#1d2327';
     ctx.font = `600 ${fs * 0.82}px ${FONT}`;
-    ctx.fillText(fit(ctx, r.zone || join(r.brand, r.model) || 'Toestel', b.w - 6), ex + b.x + 3, ey + eh - Math.max(fs * 0.7, rowH * 0.45));
+    const tray = Math.max(1.5, Math.min(rowH * 0.14, 4));
+    ctx.fillText(fit(ctx, r.zone || join(r.brand, r.model) || 'Toestel', b.lw), ex + b.lx, ey + (eh - tray) / 2 + 0.5);
   });
 }
 

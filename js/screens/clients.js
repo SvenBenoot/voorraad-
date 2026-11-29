@@ -24,6 +24,7 @@ import { clientXlsx } from '../clients-export.js';
 import * as vault from '../vault.js';
 import { RacksTab, RackDialogs, racksOf, placementOf } from './racks.js';
 import { rangeLabel, faceLabel, placements } from '../racks.js';
+import { autoLook, PORT_SIZES, guessPorts } from '../rack-art.js';
 
 export const touch = () => window.matchMedia('(pointer: coarse)').matches;
 
@@ -47,6 +48,8 @@ const SYSTEM_ICON = {
   'Multiroom audio': 'speakers', Versterkers: 'amp', "Tv's": 'tv', Cinema: 'theaters',
 };
 export const deviceIcon = (r) => SYSTEM_ICON[r.system] ?? 'device';
+/** Is dit toestel een switch (dan kun je het aantal poorten kiezen)? Ook als het al een aantal heeft. */
+export const isSwitch = (r) => !!+r.swPorts || autoLook({ type: 'device' }, r) === 'switch' || (r.system === 'Netwerk' && !/router|firewall|access ?point|\bap\b|wifi/i.test(`${r.zone} ${r.model}`));
 
 /** Tekst naar het klembord, met een korte melding. */
 export async function copyText(text, what = 'Gekopieerd') {
@@ -473,7 +476,7 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
       if (parsePatch(out.patch)) out.patch = patchKey(out.patch);
     }
     if (kind === 'panel' && !row && !out.prefix) out.prefix = nextPrefix(rowsOf(store.data, clientId, 'panel'));
-    return { ...out, system: src.system ?? '', issue: src.issue ?? '', notOurs: !!src.notOurs, size: String(src.size ?? 24) };
+    return { ...out, system: src.system ?? '', issue: src.issue ?? '', notOurs: !!src.notOurs, size: String(src.size ?? 24), swPorts: src.swPorts ? String(src.swPorts) : '' };
   });
   const set = (k) => (x) => setV((o) => ({ ...o, [k]: x }));
   const [tried, setTried] = useState(false);
@@ -526,7 +529,7 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
   const fieldsOut = () => {
     const out = Object.fromEntries(fields.map((f) => [f.key, String(v[f.key]).trim()]));
     if (kind === 'device') {
-      Object.assign(out, { mac: tidyMac(out.mac), system: v.system, issue: v.issue, notOurs: v.notOurs });
+      Object.assign(out, { mac: tidyMac(out.mac), system: v.system, issue: v.issue, notOurs: v.notOurs, swPorts: isSwitch(v) ? Math.min(96, parseInt(v.swPorts, 10) || 0) : 0 });
       if (parsePatch(out.patch)) out.patch = patchKey(out.patch);
     }
     if (kind === 'freq') out.freq = tidyFreq(out.freq);
@@ -628,6 +631,16 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
               ${systems.map((s) => html`<${FilterChip} key=${s} selected=${v.system === s} onClick=${() => set('system')(v.system === s ? '' : s)}>${s}<//>`)}
             </div>
           </div>
+          ${isSwitch(v) && html`<div class="field">
+            <span class="field-label">Aantal poorten</span>
+            <div class="chip-wrap" role="group" aria-label="Aantal poorten">
+              ${PORT_SIZES.map((n) => html`<${FilterChip} key=${n} selected=${String(n) === v.swPorts} onClick=${() => set('swPorts')(String(n) === v.swPorts ? '' : String(n))}>${n}<//>`)}
+              <input class="size-in mono-in" type="text" inputmode="numeric" aria-label="Ander aantal poorten" placeholder="Ander"
+                value=${PORT_SIZES.includes(+v.swPorts) ? '' : v.swPorts}
+                onInput=${(e) => set('swPorts')(e.currentTarget.value.replace(/\D/g, '').slice(0, 2))} />
+            </div>
+            ${!v.swPorts && guessPorts(v) && html`<span class="field-help faint">Uit het model: ${guessPorts(v)} poorten</span>`}
+          </div>`}
           <div class="setting-row"><div><b>Niet door ons geleverd</b></div>
             <${Switch} checked=${v.notOurs} onChange=${set('notOurs')} label="Niet door ons geleverd" /></div>`}
         ${kind === 'device' && g.title === 'Opvolging' && html`
@@ -1442,6 +1455,7 @@ function RowView({ clientId, id, onEdit, onDismiss, onRack }) {
   const sections = K.groups.map((g) => {
     const items = g.fields.map(fieldRow).filter(Boolean);
     if (r.kind === 'device' && g.title === 'Hardware' && r.system) items.splice(2, 0, html`<${ViewRow} key="system" label="Systeem" value=${r.system} />`);
+    if (r.kind === 'device' && g.title === 'Hardware' && r.swPorts) items.splice(3, 0, html`<${ViewRow} key="swports" label="Poorten" value=${r.swPorts + ' poorten'} />`);
     return { title: g.title, items };
   });
   if (r.kind === 'login') {

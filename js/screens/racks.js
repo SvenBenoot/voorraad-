@@ -15,11 +15,11 @@ import {
 } from '../clients.js';
 import {
   TYPES, TYPE_KEYS, WIDTHS, FACES, RACK_SIZES, MAX_U, DEFAULT_U, faceLabel, otherFace, facesOf, topOf, check, findSpot, freeU, largestGap,
-  occupancy, overlapping, sideOn, cellKey, uLabel, rangeLabel, placements, resize, elemId,
+  occupancy, overlapping, sideOn, cellKey, uLabel, rangeLabel, placements, resize, elemId, SHELF_COLS, SHELF_WIDTHS, shelfLayout, shelfWidthLabel,
 } from '../racks.js';
-import { ViewRow, Field, Datalist, RowDialog, IssuePill, copyText, openIp, deviceIcon, join, touch } from './clients.js';
+import { ViewRow, Field, Datalist, RowDialog, IssuePill, copyText, openIp, deviceIcon, join, touch, isSwitch } from './clients.js';
 import { rackPng, rackPdf } from '../rack-export.js';
-import { rackArt, looksFor, lookOf, autoLook, lookLabel } from '../rack-art.js';
+import { rackArt, looksFor, lookOf, autoLook, lookLabel, PORT_SIZES, guessPorts } from '../rack-art.js';
 
 const HOLD_MS = 350; // vasthouden voor slepen op een aanraakscherm
 const SLOP = 8; // zoveel px mag je vinger bewegen voor het slepen begint (anders is het scrollen)
@@ -346,7 +346,8 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
       <div class=${'rk-faces' + (wide ? ' two' : '')} ref=${frame}>
         ${faces.map((f) => html`<${RackFace} key=${f} rack=${rack} face=${f} rowH=${rowH} byId=${byId} links=${links} occ=${occ} bad=${bad}
           hits=${hits} title=${wide} free=${free(f)} gap=${largestGap(rack, f, occ)} dragView=${dragView && dragView.face === f ? dragView : null}
-          dragging=${dragView?.id} bodyRef=${(n) => { bodies.current[f] = n; }} onEl=${openEl} onElDown=${onElDown} onElKey=${onElKey} onSlot=${openSlot} />`)}
+          dragging=${dragView?.id} bodyRef=${(n) => { bodies.current[f] = n; }} onEl=${openEl} onElDown=${onElDown} onElKey=${onElKey} onSlot=${openSlot}
+          onSub=${(r) => { if (!blockClick.current) onDevice?.(r); }} />`)}
       </div>
     </div>
     ${side && html`<aside class="card rk-side">
@@ -359,7 +360,7 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
 }
 
 /** Eén kant van een rack: rails met U-nummers, vrije U's (tik = plaatsen) en de elementen. */
-function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, gap, dragView, dragging, bodyRef, onEl, onElDown, onElKey, onSlot }) {
+function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, gap, dragView, dragging, bodyRef, onEl, onElDown, onElKey, onSlot, onSub }) {
   const H = rack.height;
   // Breedte van het rack in pixels: de tekeningen worden op echte grootte gemaakt (dan blijven cirkels rond).
   const own = useRef(null);
@@ -413,7 +414,7 @@ function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, 
             aria-label=${join(rangeLabel(rack, e), info.title, rear && 'vanaf de ' + faceLabel(e.face))}
             onPointerDown=${(ev) => onElDown(ev, e)} onClick=${() => onEl(e)} onKeyDown=${(ev) => onElKey(ev, e)}
             onContextMenu=${(ev) => ev.preventDefault()}>
-            ${art ? html`<${ArtBody} e=${e} info=${info} px=${px} art=${art} />` : html`<${ElBody} e=${e} info=${info} px=${px} rear=${rear} links=${links} />`}
+            ${art ? html`<${ArtBody} e=${e} info=${info} px=${px} art=${art} onSub=${onSub} />` : html`<${ElBody} e=${e} info=${info} px=${px} rear=${rear} links=${links} />`}
           </div>`;
         })}
         ${dragView && html`<div class=${'rk-ghost' + (dragView.ok ? '' : ' no')} style=${box(dragView)}>
@@ -424,18 +425,21 @@ function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, 
   </section>`;
 }
 
+/** Toestellen op een plank met hun plaats, voor de tekening. */
+export const shelfItems = (e, info) => shelfLayout(e).map((it) => ({ ...it, row: info.on?.find((r) => r.id === it.id) })).filter((it) => it.row);
+
 /** Tekening van een element (zie rack-art.js), met de gegevens die ze nodig heeft. */
 function artFor(e, info, links, w, hpx) {
   if (w < 24 || hpx < 6) return null;
   const opt = { named: true };
   if (e.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
-  if (e.type === 'shelf') opt.count = info.on?.length ?? 0;
+  if (e.type === 'shelf') opt.items = shelfItems(e, info);
   if ((e.type === 'blank' || e.type === 'cable') && !e.label) opt.named = false;
   return rackArt(e, info.row, w, hpx, opt);
 }
 
 /** Element met tekening: de frontplaat, met links de naam en op een plank de namen van de toestellen. */
-function ArtBody({ e, info, px, art }) {
+function ArtBody({ e, info, px, art, onSub }) {
   const roomy = px >= 34;
   const { lx, lw } = art.plate;
   const p = e.type === 'panel' ? info.row : null;
@@ -446,9 +450,13 @@ function ArtBody({ e, info, px, art }) {
       ${roomy && !p && e.type !== 'shelf' && info.sub && html`<span class="rk-s ellipsis">${info.sub}</span>`}
       ${roomy && p && html`<span class="rk-s ellipsis">${info.used}/${p.size} in gebruik</span>`}
     </span>`}
-    ${art.boxes.map((b, i) => {
-      const r = info.on[i];
-      return html`<span key=${r.id} class="rk-boxname ellipsis" style=${`left:${b.x + 3}px;width:${b.w - 6}px`}>${r.zone || join(r.brand, r.model) || 'Toestel'}</span>`;
+    ${art.boxes.map((b) => {
+      const r = info.on.find((x) => x.id === b.id);
+      if (!r) return null;
+      const n = r.zone || join(r.brand, r.model) || 'Toestel';
+      return html`<button type="button" key=${r.id} class="rk-box" style=${`left:${b.x}px;width:${b.w}px`} title=${n} aria-label=${n}
+        onClick=${(ev) => { ev.stopPropagation(); onSub?.(r); }}>
+        ${b.lw > 0 && html`<span class=${'rk-boxname ellipsis' + (b.light ? '' : ' dark')} style=${`max-width:${b.lw}px`}>${n}</span>`}</button>`;
     })}
     ${info.row?.issue === 'open' && html`<${Icon} name="i_warning" size=${14} cls="rk-warn rk-warn-art" />`}`;
 }
@@ -456,7 +464,7 @@ function ArtBody({ e, info, px, art }) {
 /** Inhoud van een element: icoon, titel en (als er plaats is) een tweede regel of de poorten van een patchlat. */
 function ElBody({ e, info, px, rear, links }) {
   const roomy = px >= 30;
-  if (rear) return html`<span class="rk-t ellipsis">${info.title}</span>${roomy && html`<span class="rk-s">vanaf de ${faceLabel(e.face)}</span>`}`;
+  if (rear) return html`<span class="rk-t ellipsis">${e.type === 'shelf' ? info.sub : info.title}</span>${roomy && html`<span class="rk-s">vanaf de ${faceLabel(e.face)}</span>`}`;
   const icon = px >= 17 && html`<${Icon} name=${info.icon} size=${Math.min(18, px - 6)} cls="rk-ic" />`;
   if (e.type === 'panel' && info.row) {
     const p = info.row;
@@ -466,7 +474,7 @@ function ElBody({ e, info, px, rear, links }) {
     return html`${p.prefix ? html`<b class="rk-pre mono">${p.prefix}</b>` : null}<span class="rk-t ellipsis">${p.name || panelName(p)}</span>${dots}`;
   }
   if (e.type === 'shelf') {
-    return html`${icon}<span class="rk-t ellipsis">${info.title}</span>${info.on?.length > 0 && html`<span class="rk-shelf">${info.on.map((r) => html`<span key=${r.id} class="rk-sd ellipsis">${r.zone || join(r.brand, r.model) || 'Toestel'}</span>`)}</span>`}`;
+    return html`${!info.on?.length && icon}${info.on?.length > 0 && html`<span class="rk-shelf">${info.on.map((r) => html`<span key=${r.id} class="rk-sd ellipsis">${r.zone || join(r.brand, r.model) || 'Toestel'}</span>`)}</span>`}`;
   }
   return html`${icon}<span class="rk-tt"><span class="rk-t ellipsis">${info.title}</span>${roomy && info.sub && html`<span class="rk-s ellipsis">${info.sub}</span>`}</span>
     ${info.row?.issue === 'open' && html`<${Icon} name="i_warning" size=${14} cls="rk-warn" />`}`;
@@ -660,29 +668,219 @@ function RackDialog({ client, rackId, onDismiss, onSaved }) {
 
 // ---- element plaatsen of wijzigen
 
-/** Uiterlijk van een element kiezen: automatisch (uit merk, model en omschrijving) of zelf een tekening. */
-function LookPick({ v, row, onPick }) {
-  const [open, setOpen] = useState(false);
-  const list = looksFor(v.type);
+/** Standaardhoogte van een toestel volgens zijn tekening (een versterker of UPS is meestal 2U). */
+const LOOK_H = { amp: 2, ups: 2, mixer: 3, drawer: 2 };
+
+/** Uiterlijk: een regel met de huidige tekening; tik opent de keuze. */
+function LookRow({ v, row, onOpen }) {
   const cur = lookOf(v, row);
+  const own = v.look && v.look === cur;
+  return html`<button type="button" class="rk-look-cur" onClick=${onOpen}>
+    <span class="rk-look-img" dangerouslySetInnerHTML=${{ __html: rackArt({ ...v, id: 'preview', h: 1 }, row, 120, 26, { look: cur, named: false }).svg }}></span>
+    <span class="rk-look-t"><span class="small faint">Uiterlijk</span><b class="ellipsis">${lookLabel(cur)}</b></span>
+    <span class="small faint">${own ? 'Zelf gekozen' : 'Automatisch'}</span>
+    <${Icon} name="i_chev_right" size=${18} />
+  </button>`;
+}
+
+/** Venster met alle tekeningen voor deze soort element. */
+function LookDialog({ v, row, onPick, onDismiss }) {
+  const list = looksFor(v.type);
   const auto = autoLook({ ...v, look: '' }, row);
+  const cur = v.look && list.some((x) => x.key === v.look) ? v.look : '';
   const el = { ...v, id: 'preview', h: 1 };
-  const img = (look, w, h) => html`<span class="rk-look-img" dangerouslySetInnerHTML=${{ __html: rackArt(el, row, w, h, { look, named: false }).svg }}></span>`;
+  return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog" sticky>
+    <div class="dialog-body">
+      <div class="card-title">Uiterlijk</div>
+      <div class="rk-looks" role="radiogroup" aria-label="Uiterlijk">
+        ${[{ key: '', label: 'Automatisch' }, ...list].map((l) => html`<button type="button" key=${l.key || 'auto'} role="radio" aria-checked=${cur === l.key}
+          class=${'rk-look' + (cur === l.key ? ' on' : '')} onClick=${() => { onPick(l.key); onDismiss(); }}>
+          <span class="rk-look-img" dangerouslySetInnerHTML=${{ __html: rackArt(el, row, 136, 24, { look: l.key || auto, named: false }).svg }}></span>
+          <span class="ellipsis">${l.key ? l.label : 'Automatisch'}</span></button>`)}
+      </div>
+    </div>
+    <${DialogButtons}><${Button} onClick=${onDismiss}>Annuleren<//><//>
+  <//>`;
+}
+
+/** Aantal poorten van een switch kiezen. */
+function PortChips({ value, guess, onPick }) {
   return html`<div class="field">
-    <span class="field-label">Uiterlijk</span>
-    <button type="button" class="rk-look-cur" aria-expanded=${open} onClick=${() => setOpen(!open)}>
-      ${img(cur, 120, 26)}
-      <span class="rk-look-t"><b class="ellipsis">${lookLabel(cur)}</b><span class="small faint">${v.look && v.look === cur ? 'Zelf gekozen' : 'Automatisch'}</span></span>
-      <${Icon} name="i_chev_down" size=${18} cls=${open ? 'flip' : ''} />
-    </button>
-    ${open && html`<div class="rk-looks" role="radiogroup" aria-label="Uiterlijk">
-      ${[{ key: '', label: 'Automatisch' }, ...list].map((l) => {
-        const on = (v.look || '') === l.key || (!l.key && !list.some((x) => x.key === v.look));
-        return html`<button type="button" key=${l.key || 'auto'} role="radio" aria-checked=${on} class=${'rk-look' + (on ? ' on' : '')}
-          onClick=${() => { onPick(l.key); setOpen(false); }}>
-          ${img(l.key || auto, 136, 24)}<span class="ellipsis">${l.key ? l.label : 'Automatisch'}</span></button>`;
+    <span class="field-label">Aantal poorten</span>
+    <div class="chip-wrap" role="group" aria-label="Aantal poorten">
+      ${PORT_SIZES.map((n) => html`<button type="button" key=${n} class=${'fchip' + (value === n ? ' on' : '')} aria-pressed=${value === n} onClick=${() => onPick(n)}>${n}</button>`)}
+    </div>
+    ${!value && guess && html`<span class="field-help faint">Nu ${guess} (uit het model)</span>`}
+  </div>`;
+}
+
+/** Gekozen toestel of patchlat als kaart; tik om een ander te kiezen. Niets gekozen: een duidelijke knop. */
+function ChosenCard({ kind, row, placedText, onOpen, error }) {
+  if (!row) {
+    return html`<button type="button" class=${'rk-choose' + (error ? ' err' : '')} onClick=${onOpen}>
+      <${Icon} name=${kind === 'panel' ? 'settings_ethernet' : 'devices'} size=${22} />
+      <span>${kind === 'panel' ? 'Kies een patchlat' : 'Kies een toestel'}</span>
+      <${Icon} name="i_chev_right" size=${18} />
+    </button>`;
+  }
+  const what = join(row.brand, row.model);
+  const t = kind === 'panel' ? panelName(row) : row.zone || what || row.room || 'Toestel';
+  const sub = kind === 'panel' ? join(row.location, row.size + ' poorten') : join(row.zone && what, row.ip);
+  return html`<button type="button" class="rk-chosen" onClick=${onOpen}>
+    ${kind === 'panel' ? html`<span class="lat-badge mono">${row.prefix || '?'}</span>` : html`<span class="dev-ic"><${Icon} name=${deviceIcon(row)} size=${18} /></span>`}
+    <span class="rk-li-t"><b class="ellipsis">${t}</b>${sub && html`<span class="small faint ellipsis">${sub}</span>`}
+      ${placedText && html`<span class="small rk-moves ellipsis">${placedText}</span>`}</span>
+    <span class="link-btn">Wijzigen</span>
+  </button>`;
+}
+
+/** Lijst om uit te kiezen (toestellen of patchlatten), gegroepeerd. Het hele venster scrolt, geen lijst in een lijst. */
+function PickDialog({ kind, rows, placed, rackId, near, value, multi, onPick, onNew, onDismiss }) {
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState(() => (multi ? value : value ? [value] : []));
+  // Volgorde vastleggen bij het openen: anders springt een gekozen toestel naar boven terwijl je tikt.
+  const [first] = useState(() => new Set(multi ? value : value ? [value] : []));
+  const ws = words(q);
+  const chosen = new Set(sel);
+  const nearKey = (near ?? '').trim().toLowerCase();
+  const isNear = (r) => !!nearKey && [r.room, r.switchLoc, r.floor, r.location].some((t) => t && t.trim().toLowerCase() === nearKey);
+  const groupOf = (r) => (first.has(r.id) ? 'Gekozen' : placed.get(r.id) ? 'Al in een rack'
+    : kind === 'panel' ? 'Niet geplaatst' : isNear(r) ? near : join(r.floor, r.room) || 'Zonder locatie');
+  const rank = (r) => (first.has(r.id) ? 0 : placed.get(r.id) ? 3 : isNear(r) ? 1 : 2);
+  const all = rows.filter((r) => r.kind === kind);
+  const list = all.filter((r) => !ws.length || hit(ws, rowText(r)))
+    .sort((a, b) => rank(a) - rank(b) || (kind === 'panel' ? collator.compare(a.prefix || '~', b.prefix || '~') : SORTS.device[0].cmp(a, b)));
+  const where = (r) => {
+    const pl = placed.get(r.id);
+    if (!pl) return '';
+    return (pl.rack.id === rackId ? 'Hier' : pl.rack.name || 'Rack') + ' · ' + (pl.shelf ? 'plank ' : '') + rangeLabel(pl.rack, pl.el);
+  };
+  const tap = (r) => {
+    if (!multi) { onPick(r.id); onDismiss(); return; }
+    setSel(chosen.has(r.id) ? sel.filter((x) => x !== r.id) : [...sel, r.id]);
+  };
+  const option = (r) => {
+    const on = chosen.has(r.id);
+    const what = join(r.brand, r.model);
+    const t = kind === 'panel' ? panelName(r) : r.zone || what || r.room || 'Toestel';
+    const sub = kind === 'panel' ? join(r.location, r.size + ' poorten') : join(r.zone && what, r.ip);
+    const w = where(r);
+    return html`<button type="button" key=${r.id} role=${multi ? 'checkbox' : 'radio'} aria-checked=${on} class=${'rk-opt' + (on ? ' on' : '')} onClick=${() => tap(r)}>
+      ${kind === 'panel' ? html`<span class="lat-badge mono">${r.prefix || '?'}</span>` : html`<span class="dev-ic"><${Icon} name=${deviceIcon(r)} size=${18} /></span>`}
+      <span class="rk-li-t"><b class="ellipsis">${t}</b>${sub && html`<span class="small faint ellipsis">${sub}</span>`}</span>
+      ${w && html`<span class="rk-where">${w}</span>`}
+      <span class=${'rk-check' + (multi ? ' box' : '')}>${on && html`<${Icon} name="i_check" size=${16} />`}</span>
+    </button>`;
+  };
+  const title = multi ? 'Toestellen op de plank' : kind === 'panel' ? 'Kies een patchlat' : 'Kies een toestel';
+  return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog rk-pickdlg" sticky>
+    <div class="dialog-body">
+      <div class="rk-pick-top">
+        <div class="card-title">${title}</div>
+        ${all.length > 6 && html`<${SearchField} value=${q} onInput=${setQ} hint=${kind === 'panel' ? 'Zoek patchlat' : 'Zoek toestel, IP, serienummer…'} />`}
+      </div>
+      <div class="rk-pick-list" role=${multi ? 'group' : 'radiogroup'}>
+        ${all.length === 0 ? html`<div class="small faint rk-none">${kind === 'panel' ? 'Nog geen patchlatten.' : 'Nog geen toestellen.'}</div>`
+          : list.length === 0 ? html`<div class="small faint rk-none">Niets gevonden.</div>`
+          : list.map((r, i) => {
+            const g = groupOf(r);
+            const head = (i === 0 || groupOf(list[i - 1]) !== g) && html`<div key=${'h' + g} class="rk-lg-h">${g}</div>`;
+            return html`${head}${option(r)}`;
+          })}
+      </div>
+      <${Button} kind="ghost" icon="i_add" cls="align-start small-btn" onClick=${() => { if (multi) onPick(sel); onDismiss(); onNew(); }}>${kind === 'panel' ? 'Nieuwe patchlat' : 'Nieuw toestel'}<//>
+    </div>
+    <${DialogButtons}>
+      <${Button} onClick=${onDismiss}>Annuleren<//>
+      ${multi && html`<${Button} kind="primary" onClick=${() => { onPick(sel); onDismiss(); }}>Klaar${sel.length ? ` (${sel.length})` : ''}<//>`}
+    <//>
+  <//>`;
+}
+
+/** Plank: welke toestellen erop staan, waar en hoe breed. Tik op een toestel om het te kiezen, tik op een lege plaats om het daar te zetten. */
+function ShelfEditor({ v, setV, byId, swp, setSwp, onAdd }) {
+  const lay = shelfLayout(v);
+  const [selId, setSelId] = useState(null);
+  const cur = lay.find((it) => it.id === selId) ?? null;
+  const spotsOf = () => Object.fromEntries(lay.filter((it) => it.w > 0).map((it) => [it.id, [it.x, it.w]]));
+  const occupied = (except) => {
+    const used = Array(SHELF_COLS).fill(false);
+    for (const it of lay) if (it.id !== except) for (let i = it.x; i < it.x + it.w; i++) used[i] = true;
+    return used;
+  };
+  const fits = (id, x, w) => { const used = occupied(id); return x >= 0 && x + w <= SHELF_COLS && used.slice(x, x + w).every((u) => !u); };
+  // Dichtste plaats voor breedte [w] bij [x]; null als het nergens past.
+  const nearX = (id, w, x) => {
+    for (let d = 0; d <= SHELF_COLS; d++) for (const c of d ? [x - d, x + d] : [x]) if (fits(id, c, w)) return c;
+    return null;
+  };
+  const put = (id, x, w) => setV({ ...v, spots: { ...spotsOf(), [id]: [x, w] } });
+  const setWidth = (it, w) => { const x = nearX(it.id, w, it.w ? it.x : 0); if (x != null) put(it.id, x, w); };
+  const move = (it, d) => { if (fits(it.id, it.x + d, it.w)) put(it.id, it.x + d, it.w); };
+  const remove = (id) => {
+    const spots = spotsOf();
+    delete spots[id];
+    setV({ ...v, refs: v.refs.filter((x) => x !== id), spots });
+    if (selId === id) setSelId(null);
+  };
+  const tapStrip = (ev) => {
+    if (!cur) return;
+    const r = ev.currentTarget.getBoundingClientRect();
+    const col = Math.floor(((ev.clientX - r.left) / r.width) * SHELF_COLS);
+    const w = cur.w || 3;
+    const x = nearX(cur.id, w, Math.max(0, Math.min(SHELF_COLS - w, col - Math.floor(w / 2))));
+    if (x != null) put(cur.id, x, w);
+  };
+  const freeCols = SHELF_COLS - lay.reduce((s, it) => s + it.w, 0);
+  const name = (r) => (r ? r.zone || join(r.brand, r.model) || 'Toestel' : 'Verwijderd toestel');
+  const sideText = (it) => (!it.w ? 'Geen plaats meer' : it.w === SHELF_COLS ? 'volle breedte' : `${shelfWidthLabel(it.w)} · ${it.x === 0 ? 'links' : it.x + it.w === SHELF_COLS ? 'rechts' : 'midden'}`);
+  return html`<div class="rk-shelf-ed">
+    <div class="rk-shelf-strip" onClick=${tapStrip} role="group" aria-label="Plank">
+      ${lay.filter((it) => it.w > 0).map((it) => html`<button type="button" key=${it.id} class=${'rk-sb' + (it.id === selId ? ' on' : '')}
+        style=${`left:${(it.x / SHELF_COLS) * 100}%;width:${(it.w / SHELF_COLS) * 100}%`}
+        onClick=${(e) => { e.stopPropagation(); setSelId(it.id === selId ? null : it.id); }}><span class="ellipsis">${name(byId.get(it.id))}</span></button>`)}
+      ${!lay.length && html`<span class="rk-sb-empty">Nog niets op de plank</span>`}
+    </div>
+    <div class="small faint">${!lay.length ? '' : freeCols > 0 ? `Nog ${shelfWidthLabel(freeCols)} vrij${cur ? ' · tik op een lege plaats om het toestel te verzetten' : ''}` : 'Plank vol'}</div>
+    ${lay.length > 0 && html`<div class="rk-srs">
+      ${lay.map((it) => {
+        const r = byId.get(it.id);
+        const on = it.id === selId;
+        const sw = r && isSwitch(r);
+        return html`<div key=${it.id} class=${'rk-sr' + (on ? ' on' : '')}>
+          <div class="rk-sr-row">
+            <button type="button" class="rk-sr-head" aria-expanded=${on} onClick=${() => setSelId(on ? null : it.id)}>
+              <span class="dev-ic"><${Icon} name=${r ? deviceIcon(r) : 'devices'} size=${18} /></span>
+              <span class="rk-li-t"><b class="ellipsis">${name(r)}</b><span class=${'small ' + (it.w ? 'faint' : 'tone-text-red')}>${sideText(it)}</span></span>
+              <${Icon} name="i_chev_down" size=${18} cls=${on ? 'flip' : ''} />
+            </button>
+            <${IconButton} icon="i_close" label="Van de plank halen" onClick=${() => remove(it.id)} />
+          </div>
+          ${on && html`<div class="rk-sr-body">
+            <div class="field">
+              <span class="field-label">Breedte</span>
+              <div class="chip-wrap" role="group" aria-label="Breedte">
+                ${SHELF_WIDTHS.map((x) => {
+                  const ok = nearX(it.id, x.w, it.w ? it.x : 0) != null;
+                  return html`<button type="button" key=${x.w} class=${'fchip' + (it.w === x.w ? ' on' : '')} disabled=${!ok} aria-pressed=${it.w === x.w}
+                    onClick=${() => setWidth(it, x.w)}>${x.label}</button>`;
+                })}
+              </div>
+            </div>
+            ${it.w > 0 && it.w < SHELF_COLS && html`<div class="field">
+              <span class="field-label">Plaats op de plank</span>
+              <div class="rk-stepper">
+                <${IconButton} icon="i_back" label="Naar links" onClick=${() => move(it, -1)} />
+                <b>${it.x === 0 ? 'Links' : it.x + it.w === SHELF_COLS ? 'Rechts' : 'Midden'}</b>
+                <${IconButton} icon="i_back" cls="rot-right" label="Naar rechts" onClick=${() => move(it, 1)} />
+              </div>
+            </div>`}
+            ${sw && html`<${PortChips} value=${swp[it.id] ?? r.swPorts} guess=${guessPorts(r) ?? 24} onPick=${(n) => setSwp({ ...swp, [it.id]: n })} />`}
+          </div>`}
+        </div>`;
       })}
     </div>`}
+    <${Button} icon="i_add" cls="align-start" onClick=${onAdd}>${lay.length ? 'Toestellen kiezen' : 'Toestellen op de plank zetten'}<//>
   </div>`;
 }
 
@@ -713,70 +911,6 @@ function MiniRack({ rack, cand, except, ok, onPick }) {
   </div>`;
 }
 
-/** Kiezen uit de toestellen of patchlatten van het project; met [multi] meerdere (plank). */
-function RowPick({ kind, rows, placed, rackId, near, value, multi, onPick, onNew }) {
-  const [q, setQ] = useState('');
-  // Volgorde vastleggen bij het openen: anders springt een gekozen toestel meteen naar boven terwijl je tikt.
-  const [first] = useState(() => new Set(multi ? value : value ? [value] : []));
-  // Eén keuze gemaakt: enkel die tonen (zo blijft het venster kort), met "Ander … kiezen" om de lijst te openen.
-  const [open, setOpen] = useState(multi || !value);
-  useEffect(() => { if (!multi && value) setOpen(false); }, [value]);
-  const ws = words(q);
-  const chosen = new Set(multi ? value : value ? [value] : []);
-  const nearKey = (near ?? '').trim().toLowerCase();
-  const isNear = (r) => !!nearKey && [r.room, r.switchLoc, r.floor, r.location].some((t) => t && t.trim().toLowerCase() === nearKey);
-  // Groepen: gekozen, dan niet geplaatst (die van de locatie van het rack eerst, dan per ruimte), dan wat al in een rack zit.
-  const groupOf = (r) => (first.has(r.id) ? 'Gekozen' : placed.get(r.id) ? 'In een rack'
-    : kind === 'panel' ? 'Niet geplaatst' : isNear(r) ? near : join(r.floor, r.room) || 'Zonder locatie');
-  const rank = (r) => (first.has(r.id) ? 0 : placed.get(r.id) ? 3 : isNear(r) ? 1 : 2);
-  const list = rows.filter((r) => r.kind === kind && (!ws.length || hit(ws, rowText(r))))
-    .sort((a, b) => rank(a) - rank(b)
-      || (kind === 'panel' ? collator.compare(a.prefix || '~', b.prefix || '~') : SORTS.device[0].cmp(a, b)));
-  const where = (r) => {
-    const pl = placed.get(r.id);
-    if (!pl) return '';
-    return (pl.rack.id === rackId ? 'Hier' : pl.rack.name || 'Rack') + ' · ' + (pl.shelf ? 'plank ' : '') + rangeLabel(pl.rack, pl.el);
-  };
-  const toggle = (r) => {
-    if (!multi) { onPick(r.id); return; }
-    onPick(chosen.has(r.id) ? value.filter((x) => x !== r.id) : [...value, r.id]);
-  };
-  const total = rows.filter((r) => r.kind === kind).length;
-  const option = (r) => {
-    const on = chosen.has(r.id);
-    const what = join(r.brand, r.model);
-    const t = kind === 'panel' ? panelName(r) : r.zone || what || r.room || 'Toestel';
-    const sub = kind === 'panel' ? join(r.location, r.size + ' poorten') : join(r.zone && what, r.ip, join(r.floor, r.room));
-    const w = where(r);
-    return html`<button type="button" key=${r.id} role=${multi ? 'checkbox' : 'radio'} aria-checked=${on} class=${'rk-opt' + (on ? ' on' : '')} onClick=${() => toggle(r)}>
-      ${kind === 'panel' ? html`<span class="lat-badge mono">${r.prefix || '?'}</span>` : html`<span class="dev-ic"><${Icon} name=${deviceIcon(r)} size=${18} /></span>`}
-      <span class="rk-li-t"><b class="ellipsis">${t}</b>${sub && html`<span class="small faint ellipsis">${sub}</span>`}</span>
-      ${w && html`<span class="rk-where">${w}</span>`}
-      <span class=${'rk-check' + (multi ? ' box' : '')}>${on && html`<${Icon} name="i_check" size=${16} />`}</span>
-    </button>`;
-  };
-  const sel = !multi && value ? rows.find((r) => r.id === value) : null;
-  if (!open && sel) {
-    return html`<div class="rk-pick">
-      <div class="rk-pick-list one">${option(sel)}</div>
-      <button type="button" class="link-btn" onClick=${() => setOpen(true)}>${kind === 'panel' ? 'Andere patchlat kiezen' : 'Ander toestel kiezen'}</button>
-    </div>`;
-  }
-  return html`<div class="rk-pick">
-    ${total > 6 && html`<${SearchField} value=${q} onInput=${setQ} hint=${kind === 'panel' ? 'Zoek patchlat' : 'Zoek toestel, IP, serienummer…'} />`}
-    <div class="rk-pick-list" role=${multi ? 'group' : 'radiogroup'}>
-      ${total === 0 ? html`<div class="small faint rk-none">${kind === 'panel' ? 'Nog geen patchlatten.' : 'Nog geen toestellen.'}</div>`
-        : list.length === 0 ? html`<div class="small faint rk-none">Niets gevonden.</div>`
-        : list.map((r, i) => {
-          const g = groupOf(r);
-          const head = (i === 0 || groupOf(list[i - 1]) !== g) && html`<div key=${'h' + g} class="rk-lg-h">${g}</div>`;
-          return html`${head}${option(r)}`;
-        })}
-    </div>
-    <${Button} kind="ghost" icon="i_add" cls="align-start small-btn" onClick=${onNew}>${kind === 'panel' ? 'Nieuwe patchlat' : 'Nieuw toestel'}<//>
-  </div>`;
-}
-
 function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
   const data = useData();
   const rows = rowsOf(data, client.id);
@@ -786,13 +920,14 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
   const placed = placements(racks);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const [v, setV] = useState(() => {
-    if (el) return { ...el, refs: el.refs ?? [] };
+    if (el) return { ...el, refs: el.refs ?? [], spots: el.spots ?? {} };
     const type = preset.type ?? 'device';
     const ref = preset.ref ?? '';
     const h = type === 'panel' ? panelH(byId.get(ref)) : TYPES[type].h;
     // Kant: die van de tik, anders (gsm) de kant die je bekijkt.
     const face = preset.face ?? (window.matchMedia('(min-width: 700px)').matches ? 'front' : faceKept.get(client.id) ?? 'front');
-    const base = { type, ref, refs: [], label: '', h, w: TYPES[type].half ? preset.w ?? 'full' : 'full', face, depth: TYPES[type].depth };
+    const base = { type, ref, refs: [], spots: {}, label: '', h, w: TYPES[type].half ? preset.w ?? 'full' : 'full', face, depth: TYPES[type].depth };
+    if (type === 'device' && ref && LOOK_H[lookOf(base, byId.get(ref))]) base.h = Math.min(rack?.height ?? 1, LOOK_H[lookOf(base, byId.get(ref))]);
     const from = (preset.top ?? rack?.height ?? 1) - h + 1;
     if (rack && preset.top != null) shallowIfNeeded(rack, base, from);
     return { ...base, u: (rack && findSpot(rack, base, null, from)) ?? Math.max(1, from) };
@@ -802,6 +937,9 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
   const aim = useRef(preset.top ?? (el ? topOf(el) : null));
   const [tried, setTried] = useState(false);
   const [creating, setCreating] = useState(null); // 'device' | 'panel'
+  const [sub, setSub] = useState(null); // 'pick' | 'shelf' | 'look': venster bovenop dit venster
+  const [swp, setSwp] = useState({}); // gekozen aantal poorten per switch (wordt bij het toestel bewaard)
+  const hTouched = useRef(!!el); // hoogte zelf gekozen: niet meer automatisch aanpassen
   const [hText, setHText] = useState(null); // eigen hoogte die je aan het typen bent
   useEffect(() => { if (!rack || (elId && !el)) onDismiss(); }, [!rack, !!elId && !el]);
   if (!rack || (elId && !el)) return null;
@@ -826,12 +964,20 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
     if (type === v.type) return;
     const ref = type === 'panel' && preset.type === 'panel' ? preset.ref ?? '' : type === 'device' && preset.type === 'device' ? preset.ref ?? '' : '';
     const h = type === 'panel' ? panelH(byId.get(ref)) : el?.type === type ? el.h : TYPES[type].h;
-    const n = { ...v, type, ref, refs: [], label: '', look: '', depth: TYPES[type].depth, h, w: TYPES[type].half ? (preset.w ?? v.w) : 'full' };
+    const n = { ...v, type, ref, refs: [], spots: {}, label: '', look: '', depth: TYPES[type].depth, h, w: TYPES[type].half ? (preset.w ?? v.w) : 'full' };
     if (aim.current != null) shallowIfNeeded(free, n, aim.current - n.h + 1);
     adjust(n);
   };
   const moveTo = (u) => { const nu = Math.max(1, Math.min(rack.height - cand.h + 1, u)); aim.current = nu + cand.h - 1; setV({ ...v, u: nu }); };
-  const setH = (h) => { setHText(null); adjust({ ...v, h }); };
+  const setH = (h) => { setHText(null); hTouched.current = true; adjust({ ...v, h }); };
+  // Toestel of patchlat gekozen: hoogte volgt de patchlat, of de soort toestel (versterker 2U…) als je ze nog niet koos.
+  const pickRef = (id) => {
+    const row = byId.get(id);
+    if (v.type === 'panel') { adjust({ ...v, ref: id, h: el ? v.h : panelH(row) }); return; }
+    const lh = LOOK_H[lookOf({ ...v, ref: id }, row)] ?? 1;
+    if (!hTouched.current && lh !== v.h) adjust({ ...v, ref: id, h: lh });
+    else setV({ ...v, ref: id });
+  };
   const step = (d) => moveTo(v.u + d);
 
   const needRef = (v.type === 'device' || v.type === 'panel') && !byId.get(v.ref);
@@ -841,7 +987,10 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
     if (needRef || !st.ok) { setTried(true); return; }
     const item = { id: el?.id ?? elemId(), type: v.type, u: cand.u, h: cand.h, face: v.face, w: cand.w, depth: v.depth, ref: v.ref, label: v.label.trim() };
     if (v.look && looksFor(v.type).some((l) => l.key === v.look)) item.look = v.look;
-    if (v.type === 'shelf') item.refs = v.refs;
+    if (v.type === 'shelf') {
+      item.refs = v.refs;
+      item.spots = Object.fromEntries(shelfLayout(v).filter((it) => it.w > 0).map((it) => [it.id, [it.x, it.w]]));
+    }
     if (v.type !== 'device' && v.type !== 'panel') item.ref = '';
     // Een toestel of patchlat staat maar op één plaats: van een vorige plaats (ander rack, andere plank) weghalen.
     const changes = new Map();
@@ -855,7 +1004,9 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
       if (r.id === rack.id) items.push(item);
       if (r.id === rack.id || items.length !== r.items.length || items.some((e, i) => e !== r.items[i])) changes.set(r.id, items);
     }
-    await store.editRows([...changes].map(([id, items]) => [id, { items }]));
+    // Gekozen aantal poorten van een switch hoort bij het toestel zelf.
+    const ports = Object.entries(swp).filter(([id, n]) => byId.get(id) && byId.get(id).swPorts !== n && (moving.includes(id))).map(([id, n]) => [id, { swPorts: n }]);
+    await store.editRows([...[...changes].map(([id, items]) => [id, { items }]), ...ports]);
     onDismiss();
     toast(el ? 'Bewaard' : 'Geplaatst op ' + rangeLabel(rack, item));
   };
@@ -866,30 +1017,36 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
     toast('Uit het rack gehaald', { label: 'Ongedaan maken', onClick: () => saveItems(rack.id, (items) => (items.some((e) => e.id === old.id) ? items : [...items, old])) });
   };
 
-  const heights = [1, 2, 3, 4].filter((n) => n <= rack.height);
+  const heights = (v.type === 'shelf' ? [1, 2] : [1, 2, 3, 4]).filter((n) => n <= rack.height);
+  const refRow = v.ref ? byId.get(v.ref) : null;
+  // Staat het gekozen toestel al ergens anders? Dan verhuist het: zeg dat.
+  const plOf = refRow && placed.get(refRow.id);
+  const movesFrom = plOf && !(el && plOf.el.id === el.id) ? `Verhuist van ${plOf.rack.id === rack.id ? '' : (plOf.rack.name || 'rack') + ' '}${plOf.shelf ? 'plank ' : ''}${rangeLabel(plOf.rack, plOf.el)}` : '';
   return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog rk-place" sticky>
     <div class="dialog-body">
       <div class="card-title">${el ? T.label + ' wijzigen' : 'Toevoegen aan ' + (rack.name || 'rack')}</div>
-      ${!el && html`<div class="rk-types" role="radiogroup" aria-label="Soort">
-        ${TYPE_KEYS.map((k) => html`<button type="button" key=${k} role="radio" aria-checked=${v.type === k} class=${'rk-type' + (v.type === k ? ' on' : '')}
-          onClick=${() => setType(k)}><${Icon} name=${TYPES[k].icon} size=${22} /><span>${TYPES[k].label}</span></button>`)}
-      </div>`}
-      ${(v.type === 'device' || v.type === 'panel') && html`<div class="field">
-        <span class="field-label">${v.type === 'panel' ? 'Patchlat' : 'Toestel'}</span>
-        <${RowPick} kind=${v.type} rows=${rows} placed=${placed} rackId=${rack.id} near=${rack.location} value=${v.ref}
-          onPick=${(id) => (v.type === 'panel' ? adjust({ ...v, ref: id, h: el ? v.h : panelH(byId.get(id)) }) : setV({ ...v, ref: id }))}
-          onNew=${() => setCreating(v.type)} />
-        ${tried && needRef && html`<span class="field-help tone-text-red" role="alert">${v.type === 'panel' ? 'Kies een patchlat.' : 'Kies een toestel.'}</span>`}
-      </div>`}
-      ${v.type === 'shelf' && html`<div class="field">
-        <span class="field-label">Toestellen op de plank</span>
-        <${RowPick} kind="device" rows=${rows} placed=${placed} rackId=${rack.id} near=${rack.location} value=${v.refs} multi onPick=${(refs) => setV({ ...v, refs })}
-          onNew=${() => setCreating('device')} />
-      </div>`}
-      ${v.type !== 'device' && v.type !== 'panel' && html`<div class="fgrid">
-        <${Field} f=${{ key: 'label', label: 'Omschrijving', hint: T.hint, wide: true }} value=${v.label} onInput=${(x) => setV({ ...v, label: x })} />
-      </div>`}
-      ${looksFor(v.type).length > 0 && html`<${LookPick} v=${v} row=${byId.get(v.ref)} onPick=${(look) => setV({ ...v, look })} />`}
+      ${!el && html`<section class="rk-sec">
+        <div class="rk-sec-h">Wat voeg je toe?</div>
+        <div class="rk-types" role="radiogroup" aria-label="Soort">
+          ${TYPE_KEYS.map((k) => html`<button type="button" key=${k} role="radio" aria-checked=${v.type === k} class=${'rk-type' + (v.type === k ? ' on' : '')}
+            onClick=${() => setType(k)}><${Icon} name=${TYPES[k].icon} size=${22} /><span>${TYPES[k].label}</span></button>`)}
+        </div>
+      </section>`}
+      <section class="rk-sec">
+        <div class="rk-sec-h">${v.type === 'device' ? 'Toestel' : v.type === 'panel' ? 'Patchlat' : v.type === 'shelf' ? 'Op de plank' : T.label}</div>
+        ${(v.type === 'device' || v.type === 'panel') && html`
+          <${ChosenCard} kind=${v.type} row=${refRow} placedText=${movesFrom} onOpen=${() => setSub('pick')} error=${tried && needRef} />
+          ${tried && needRef && html`<span class="field-help tone-text-red" role="alert">${v.type === 'panel' ? 'Kies een patchlat.' : 'Kies een toestel.'}</span>`}`}
+        ${v.type === 'shelf' && html`<${ShelfEditor} v=${v} setV=${setV} byId=${byId} swp=${swp} setSwp=${setSwp} onAdd=${() => setSub('shelf')} />`}
+        ${v.type !== 'device' && v.type !== 'panel' && v.type !== 'shelf' && html`<div class="fgrid">
+          <${Field} f=${{ key: 'label', label: 'Omschrijving', hint: T.hint, wide: true }} value=${v.label} onInput=${(x) => setV({ ...v, label: x })} />
+        </div>`}
+        ${looksFor(v.type).length > 0 && (v.type !== 'device' || refRow) && html`<${LookRow} v=${v} row=${refRow} onOpen=${() => setSub('look')} />`}
+        ${v.type === 'device' && refRow && lookOf(v, refRow) === 'switch' && html`<${PortChips} value=${swp[refRow.id] ?? refRow.swPorts}
+          guess=${guessPorts(refRow) ?? 24} onPick=${(n) => setSwp({ ...swp, [refRow.id]: n })} />`}
+      </section>
+      <section class="rk-sec">
+        <div class="rk-sec-h">Plaats in het rack</div>
       <section class="rk-pos">
         <${MiniRack} rack=${free} cand=${cand} except=${el?.id} ok=${st.ok}
           onPick=${(top) => moveTo(top - cand.h + 1)} />
@@ -898,10 +1055,10 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
             <span class="field-label">Hoogte</span>
             <div class="chip-wrap">
               ${heights.map((n) => html`<button type="button" key=${n} class=${'fchip' + (cand.h === n ? ' on' : '')} onClick=${() => setH(n)}>${n}U</button>`)}
-              <input class="size-in mono-in" type="text" inputmode="numeric" aria-label="Andere hoogte in U" value=${hText ?? String(cand.h)}
+              ${v.type !== 'shelf' && html`<input class="size-in mono-in" type="text" inputmode="numeric" aria-label="Andere hoogte in U" value=${hText ?? String(cand.h)}
                 onFocus=${(e) => e.currentTarget.select()}
-                onInput=${(e) => { const t = e.currentTarget.value.replace(/\D/g, '').slice(0, 2); setHText(t); if (+t >= 1) adjust({ ...v, h: Math.min(rack.height, +t) }); }}
-                onBlur=${() => setHText(null)} />
+                onInput=${(e) => { const t = e.currentTarget.value.replace(/\D/g, '').slice(0, 2); setHText(t); hTouched.current = true; if (+t >= 1) adjust({ ...v, h: Math.min(rack.height, +t) }); }}
+                onBlur=${() => setHText(null)} />`}
             </div>
           </div>
           <div class="field">
@@ -934,6 +1091,7 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
       </div>`}
       <div class="setting-row"><div><b>Volle diepte</b><div class="small faint">Ook bezet aan de ${faceLabel(otherFace(v.face))}</div></div>
         <${Switch} checked=${v.depth} onChange=${(x) => adjust({ ...v, depth: x })} label="Volle diepte" /></div>
+      </section>
       ${el && html`<div class="btn-row wrap dialog-extra">
         <${Button} kind="ghost" icon="i_delete" cls="danger-text" onClick=${remove}>Uit rack halen<//>
       </div>`}
@@ -947,10 +1105,14 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
       onSaved=${(x) => {
         if (!x) return;
         if (v.type === 'shelf') setV((o) => ({ ...o, refs: [...o.refs, x.id] }));
-        else if (x.kind === 'panel') setV((o) => ({ ...o, ref: x.id }));
-        else setV((o) => ({ ...o, ref: x.id }));
+        else pickRef(x.id);
         toast((x.kind === 'panel' ? 'Patchlat' : 'Toestel') + ' bewaard');
       }} />`}
+    ${sub === 'pick' && html`<${PickDialog} kind=${v.type} rows=${rows} placed=${placed} rackId=${rack.id} near=${rack.location} value=${v.ref}
+      onPick=${pickRef} onNew=${() => setCreating(v.type)} onDismiss=${() => setSub(null)} />`}
+    ${sub === 'shelf' && html`<${PickDialog} kind="device" multi rows=${rows} placed=${placed} rackId=${rack.id} near=${rack.location} value=${v.refs}
+      onPick=${(refs) => setV({ ...v, refs })} onNew=${() => setCreating('device')} onDismiss=${() => setSub(null)} />`}
+    ${sub === 'look' && html`<${LookDialog} v=${v} row=${refRow} onPick=${(look) => setV({ ...v, look })} onDismiss=${() => setSub(null)} />`}
   <//>`;
 }
 
@@ -962,7 +1124,7 @@ function viewArt(el, info, links) {
   const w = el.w === 'full' ? 340 : 200;
   const opt = { named: false };
   if (el.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
-  if (el.type === 'shelf') opt.count = 0;
+  if (el.type === 'shelf') opt.items = shelfItems(el, info);
   return rackArt({ ...el, h: Math.min(4, el.h) }, info.row, w, hpx, opt).svg;
 }
 

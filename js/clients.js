@@ -185,6 +185,9 @@ export function normRow(x) {
     r.system = str(x.system);
     r.issue = ISSUES.some((i) => i.key === x.issue) ? x.issue : '';
     r.notOurs = !!x.notOurs;
+    // Aantal poorten van een switch (sinds 1.37); 0 = niet ingevuld.
+    const sp = Math.round(+x.swPorts);
+    r.swPorts = sp >= 1 && sp <= 96 ? sp : 0;
   }
   if (kind === 'login') r.secret = str(x.secret);
   if (kind === 'rack') {

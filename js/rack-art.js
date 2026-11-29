@@ -170,18 +170,48 @@ export function plateBox(look, w, hpx, hU, named = true) {
   return { lx: ew + 2, lw: Math.max(0, Math.round(inner * f)) };
 }
 
-/** Plaats van de toestellen op een plank (voor de tekening en de namen erop): [{ x, w }]. */
-export function shelfBoxes(w, hpx, hU, count, plate) {
-  if (!count) return [];
+/**
+ * Toestellen op een plank in pixels: [{ id, x, w, lx, lw }]. items = [{ id, x, w }] in twaalfden (zie shelfLayout).
+ * lx/lw = waar de naam van het toestel komt.
+ */
+export function shelfBoxes(w, hpx, hU, items) {
   const uh = hpx / hU;
   const ew = earW(uh);
-  const x0 = plate.lx + plate.lw + (plate.lw ? 6 : 0);
-  const x1 = w - ew - 4;
-  const gap = Math.max(3, uh * 0.18);
-  const bw = Math.min(uh * 4.2, (x1 - x0 - gap * (count - 1)) / count);
-  if (bw < 8) return [];
-  return Array.from({ length: count }, (_, i) => ({ x: x0 + i * (bw + gap), w: bw }));
+  const x0 = ew + 2;
+  const inner = w - 2 * ew - 4;
+  const gap = Math.max(1.5, Math.min(3, uh * 0.1));
+  return (items ?? []).filter((it) => it.w > 0).map((it) => {
+    const bx = x0 + (inner * it.x) / 12 + (it.x ? gap / 2 : 0);
+    const bw = (inner * it.w) / 12 - (it.x ? gap / 2 : 0) - (it.x + it.w < 12 ? gap / 2 : 0);
+    // Naam links op het toestel; is het smal, dan enkel de naam.
+    const lw = bw >= 78 ? Math.round(bw * 0.46) : bw >= 26 ? Math.round(bw - 6) : 0;
+    return { id: it.id, x: bx, w: bw, lx: bx + 3, lw };
+  });
 }
+
+/** Gangbare aantallen poorten van een switch. */
+export const PORT_SIZES = [5, 8, 16, 24, 48];
+
+/**
+ * Aantal poorten van een switch: zelf ingevuld (swPorts), anders afgeleid uit het model (GS108 → 8, C9300-48P → 48,
+ * USW-24-POE → 24, M4250-26G4F → 24…), anders 24.
+ */
+export function portsOf(row) {
+  const own = +row?.swPorts;
+  if (own >= 1) return own;
+  return guessPorts(row) ?? 24;
+}
+export function guessPorts(row) {
+  const m = `${row?.model ?? ''} ${row?.zone ?? ''}`.toLowerCase();
+  const said = /(\d{1,2})\s*-?\s*(?:poort|port|p\b)/.exec(m);
+  if (said) return nearest(+said[1]);
+  // Netgear GS105/GS108/GS116/GS724/GS748: laatste twee cijfers.
+  const ng = /\b(?:gs|gsm|jgs|xs|ms|fs)\d(\d{2})/.exec(m);
+  if (ng) return nearest(+ng[1]);
+  for (const n of m.match(/\d{1,2}(?!\d)/g) ?? []) if ([5, 8, 10, 16, 18, 24, 26, 28, 48, 52].includes(+n)) return nearest(+n);
+  return null;
+}
+const nearest = (n) => (n <= 6 ? 5 : n <= 12 ? 8 : n <= 20 ? 16 : n <= 32 ? 24 : 48);
 
 // ---- de tekening
 
@@ -198,14 +228,20 @@ export function rackArt(el, row, w, hpx, opt = {}) {
   const tone = toneOf(look, el, row);
   const named = opt.named !== false;
   const portsKey = opt.ports ? opt.ports.map((p) => (p ? 1 : 0)).join('') : '';
-  const key = [look, tone, w, hpx, el.h, named, portsKey, opt.count ?? 0, el.id].join('|');
+  if (look === 'switch' && !opt.portCount) opt = { ...opt, portCount: el.type === 'device' && row ? portsOf(row) : 24 };
+  const itemsKey = (opt.items ?? []).map((it) => [it.id, it.x, it.w, it.row?.brand, it.row?.model, it.row?.system, it.row?.zone, it.row?.swPorts].join(',')).join(';');
+  const key = [look, tone, w, hpx, el.h, named, portsKey, opt.portCount ?? 0, itemsKey, el.id].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
   const P = PAL[tone];
   const hU = el.h;
   const uh = hpx / hU;
-  const plate = plateBox(look, w, hpx, hU, named);
-  const boxes = look === 'shelf' ? shelfBoxes(w, hpx, hU, opt.count ?? 0, plate) : [];
+  const plate = plateBox(look, w, hpx, hU, named && look !== 'shelf');
+  const rowOf = new Map((opt.items ?? []).map((it) => [it.id, it.row]));
+  const boxes = look === 'shelf' ? shelfBoxes(w, hpx, hU, opt.items).map((b) => {
+    const row = rowOf.get(b.id);
+    return { ...b, light: PAL[toneOf(autoLook({ type: 'device' }, row), { type: 'device' }, row)].light };
+  }) : [];
   let body = '';
   if (w >= 12 && hpx >= 5) {
     const ew = earW(uh);
@@ -296,45 +332,50 @@ function screen(p, x, y, w, h, bg, ink, lines = 2) {
 const DRAW = {
   switch(c) {
     const p = pen();
-    const { x, y, w, h, uh, rnd } = c;
-    const ph = Math.max(2.4, Math.min(uh * 0.27, h * 0.4, 11));
+    const { x, y, w, h, uh, rnd, opt } = c;
+    const n = Math.max(1, Math.min(96, opt.portCount || 24));
+    // Indeling: tot 12 poorten op één rij, meer op twee rijen; per groep van 6 (of 4 bij 8 en 16 poorten).
+    const rows = n > 12 ? 2 : 1;
+    const per = Math.ceil(n / rows);
+    const group = per % 6 === 0 ? 6 : per % 4 === 0 ? 4 : per;
+    const groups = Math.ceil(per / group);
+    const sfp = n >= 24 ? 4 : n >= 16 ? 2 : 0;
+    const rowGap = 0.32;
+    // Poortgrootte: zo groot als past in de breedte en de hoogte.
+    let ph = Math.min(uh * (rows === 1 ? 0.36 : 0.27), (h / (rows + (rows - 1) * rowGap)) * 0.92, 11);
+    const unitW = (per * 1.2 + (per - 1) * 0.24 + (groups - 1) * 0.6) + (sfp ? (sfp / rows) * 1.62 + 0.9 : 0) + 1.4;
+    ph = Math.max(1.6, Math.min(ph, w / (unitW * 1.0)));
     const pw = ph * 1.2;
-    const gap = Math.max(0.8, pw * 0.2);
-    const rowGap = ph * 0.32;
-    const sfpW = pw * 1.35;
-    const sfpBlock = w > pw * 14 ? 2 * sfpW + gap * 3 + pw * 0.6 : 0;
-    const ledBlock = w > pw * 20 && ph > 4 ? pw * 1.6 : 0;
-    const avail = w - sfpBlock - ledBlock;
-    const groupGap = pw * 0.7;
-    const per = 6;
-    const groupW = per * pw + (per - 1) * gap;
-    let groups = Math.min(4, Math.floor((avail + groupGap) / (groupW + groupGap)));
-    let cols = groups * per;
-    if (groups < 1) { groups = 1; cols = Math.max(1, Math.floor((avail + gap) / (pw + gap))); }
-    const blockH = 2 * ph + rowGap;
+    const gap = pw * 0.2;
+    const groupGap = pw * 0.6;
+    const blockH = rows * ph + (rows - 1) * ph * rowGap;
     const y0 = y + (h - blockH) / 2;
-    const xs = x + ledBlock;
-    // Lampjes voor stroom en status.
-    if (ledBlock) leds(p, x + pw * 0.2, y0 + ph * 0.2, 1, ph * 0.28, 0, () => LED.green), leds(p, x + pw * 0.2, y0 + ph * 0.9, 1, ph * 0.28, 0, () => LED.green), leds(p, x + pw * 0.2, y0 + ph * 1.6, 1, ph * 0.28, 0, () => LED.amber);
-    for (let r = 0; r < 2; r++) {
-      for (let i = 0; i < cols; i++) {
-        const g = Math.floor(i / per);
-        const px = xs + i * (pw + gap) + g * (groupGap - gap) + (groups > 1 ? 0 : 0);
-        const py = y0 + r * (ph + rowGap);
-        rj45(p, px, py, pw, ph, { down: r === 0 });
-        if (ph >= 5) {
+    const ls = Math.max(0.8, ph * 0.26);
+    // Lampjes voor stroom en status links.
+    p.add(LED.green, RR(x, y0, ls, ls, ls / 2));
+    p.add(rnd() < 0.8 ? LED.green : LED.amber, RR(x, y0 + ls * 1.8, ls, ls, ls / 2));
+    const xs = x + pw * 1.2;
+    for (let r = 0; r < rows; r++) {
+      const count = r === rows - 1 ? n - per * (rows - 1) : per;
+      for (let i = 0; i < count; i++) {
+        const px = xs + i * (pw + gap) + Math.floor(i / group) * (groupGap - gap);
+        const py = y0 + r * ph * (1 + rowGap);
+        rj45(p, px, py, pw, ph, { down: r === 0 || rows === 1 });
+        if (ph >= 4.5) {
           const v = rnd();
           const col = v < 0.55 ? LED.green : v < 0.63 ? LED.amber : LED.off;
-          const ls = ph * 0.2;
-          p.add(col, R(px + pw * 0.06, r === 0 ? py - ls - rowGap * 0.08 : py + ph + rowGap * 0.08, ls, ls * 0.8));
+          const lsz = ph * 0.2;
+          p.add(col, R(px + pw * 0.06, r === 0 ? py - lsz - ph * rowGap * 0.12 : py + ph + ph * rowGap * 0.12, lsz, lsz * 0.8));
         }
       }
     }
-    if (sfpBlock) {
-      const sx = x + w - 2 * sfpW - gap;
-      for (let r = 0; r < 2; r++) for (let i = 0; i < 2; i++) {
+    if (sfp) {
+      const sfpW = pw * 1.35;
+      const perRow = sfp / rows;
+      const sx = x + w - perRow * (sfpW + gap) + gap;
+      for (let r = 0; r < rows; r++) for (let i = 0; i < perRow; i++) {
         const px = sx + i * (sfpW + gap);
-        const py = y0 + r * (ph + rowGap);
+        const py = y0 + r * ph * (1 + rowGap);
         p.add('#7d868e', R(px, py, sfpW, ph));
         p.add(HOLE, R(px + sfpW * 0.12, py + ph * 0.22, sfpW * 0.76, ph * 0.56));
         if (rnd() < 0.5) p.add('#3b6fd9', R(px + sfpW * 0.2, py + ph * 0.3, sfpW * 0.6, ph * 0.4));
@@ -862,19 +903,35 @@ const DRAW = {
 
   shelf(c) {
     const p = pen();
-    const { H, W, uh, ew, boxes, rnd } = c;
+    const { H, W, uh, ew, boxes, opt } = c;
     const t = Math.max(1.5, Math.min(uh * 0.14, 4));
     // Plank onderaan met een opstaande rand vooraan.
     p.add('#5b636b', R(ew, H - t, W - 2 * ew, t));
     p.add('#7d868e', R(ew, H - t, W - 2 * ew, Math.max(0.6, t * 0.3)));
+    let s = p.out();
+    // Elk toestel op de plank als een klein toestel met zijn eigen voorkant.
+    const byId = new Map((opt.items ?? []).map((it) => [it.id, it]));
     for (const b of boxes) {
-      const bh = Math.min(H - t - 2, uh * 0.9);
+      const it = byId.get(b.id);
+      const look = autoLook({ type: 'device' }, it?.row);
+      const tone = toneOf(look, { type: 'device' }, it?.row);
+      const P = PAL[tone];
+      const bh = Math.max(4, H - t - Math.max(1.5, uh * 0.1));
       const by = H - t - bh;
-      p.add('#2b3036', RR(b.x, by, b.w, bh, 1.5));
-      p.add('#3c434a', R(b.x + 1, by, b.w - 2, Math.max(0.6, bh * 0.06)));
-      p.add(rnd() < 0.8 ? LED.green : LED.blue, C(b.x + b.w - Math.max(2, bh * 0.15), by + bh - Math.max(2, bh * 0.18), Math.max(0.6, bh * 0.05)));
+      const q = pen();
+      q.add(P.body, RR(b.x, by, b.w, bh, Math.min(2, bh * 0.1)));
+      q.add(P.hi, R(b.x + 1, by, b.w - 2, Math.max(0.6, Math.min(1.2, bh * 0.05))));
+      q.add(P.lo, R(b.x + 1, by + bh - Math.max(0.6, bh * 0.05), b.w - 2, Math.max(0.6, bh * 0.05)));
+      s += q.out();
+      const dx = b.lw ? b.x + b.lw + 6 : b.x + 3;
+      const dw = b.x + b.w - 3 - dx;
+      const pad = Math.max(1, Math.min(bh * 0.14, 4));
+      if (dw > 8 && b.lw !== b.w - 6) {
+        const cc = { x: dx, y: by + pad, w: dw, h: bh - 2 * pad, uh: Math.min(uh, bh), hU: 1, P, rnd: rng(b.id + look), opt: { portCount: look === 'switch' ? portsOf(it?.row) : 0 }, W, H, ew };
+        s += (DRAW[look] ?? DRAW.generic)(cc);
+      }
     }
-    return p.out();
+    return s;
   },
 };
 
