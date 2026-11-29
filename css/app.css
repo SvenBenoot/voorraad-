@@ -408,7 +408,7 @@ p { margin: 4px 0; }
 /* Sync-icoon op het startscherm: kleur = toestand */
 .icon-btn.sync-green { color: var(--green-bd); } .icon-btn.sync-orange { color: var(--orange-bd); }
 .icon-btn.sync-red { color: var(--red-bd); } .icon-btn.sync-blue { color: var(--faint); }
-/* Startscherm met sync-icoon: te weinig plaats voor "Voorraad" naast het logo op een gsm */
+/* Startscherm met sync-icoon: te weinig plaats voor de titel naast het logo op een gsm */
 /* Inventaris op de gsm: Aanvullen en Verbruik als knoppen met tekst (niet als losse iconen in de balk) */
 .quick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .quick { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 10px 12px; text-align: left;

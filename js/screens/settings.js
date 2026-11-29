@@ -220,7 +220,7 @@ export function SettingsScreen() {
 
       <section class="set-block"><${SectionHeader}>Over deze app<//>
       <${Card}>
-        <div class="card-title">Voorraad</div>
+        <div class="card-title">Toolbox</div>
         <div class="sub">Versie ${VERSION} · web-app</div>
       <//></section>
     </main>

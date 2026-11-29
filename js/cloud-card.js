@@ -44,10 +44,10 @@ export function LoginScreen() {
     <header class="bar">
       <div class="bar-row">
         <span class="logo">
-          <img src="img/logo-doos.svg" alt="" />
+          <img src="img/logo.svg" alt="" />
         </span>
         <span class="bar-sep"></span>
-        <span class="bar-title sub">Voorraad</span>
+        <span class="bar-title sub">Toolbox</span>
       </div>
       <div class="brand-strip"></div>
     </header>
