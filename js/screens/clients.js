@@ -11,7 +11,7 @@ import {
   useData, BrandBar, TopBar, IconButton, Button, Footer, SearchField, FilterChip, Card, EmptyState, ConfirmDialog,
   Dialog, DialogButtons, Switch, plural, toast, fmtDate,
 } from '../ui.js';
-import { go, back, home, toStart } from '../router.js';
+import { go, back, home } from '../router.js';
 import { SyncButton, SyncDialog } from '../cloud-card.js';
 import { Scanner, beep } from '../scanner.js';
 import { ShareDialog } from './settings.js';
@@ -143,7 +143,6 @@ export function ClientsScreen() {
 
   return html`<div class="screen scr-clients">
     <${BrandBar} title="Projecten" many>
-      <${IconButton} icon="grid_view" label="Start" onClick=${toStart} />
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
       <${IconButton} icon="i_add" label="Project toevoegen" size=${28} onClick=${() => setCreating(true)} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />

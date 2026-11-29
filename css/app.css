@@ -111,6 +111,9 @@ p { margin: 4px 0; }
 .bar-row-back { padding-left: 4px; }
 .logo { height: 32px; display: flex; }
 .logo img { height: 32px; width: auto; }
+/* logo = naar het keuzescherm (groot genoeg tikvlak) */
+.logo-btn { align-items: center; height: 44px; min-width: 44px; margin: -6px; padding: 6px; border: 0; border-radius: 12px; background: none; cursor: pointer; }
+.logo-btn:active { transform: scale(.94); }
 .bar-sep { width: 1px; height: 22px; background: var(--line); margin: 0 12px; }
 .bar-title { flex: 1; font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-title.sub { color: var(--sub); font-size: 18px; }

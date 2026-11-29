@@ -4,6 +4,7 @@
 import { html, useEffect, useRef, useState } from '../lib/preact-htm.js';
 import { Icon, GradientIcon, ICONS } from './icons.js';
 import { store, prefs, status, needsRestock, shortage, fold } from './store.js';
+import { toStart } from './router.js';
 
 // ---- winkel volgen
 
@@ -64,9 +65,9 @@ export function StepButton({ add, onClick, disabled, size = 44, label }) {
 export function BrandBar({ title, children, many }) {
   return html`<header class="bar brand-bar">
     <div class=${'bar-row' + (many ? ' many' : '')}>
-      <span class="logo">
+      <button type="button" class="logo logo-btn" aria-label="Start" title="Start" onClick=${toStart}>
         <img src="img/logo.svg" alt="" />
-      </span>
+      </button>
       <span class="bar-sep"></span>
       <span class="bar-title sub">${title}</span>
       <span class="bar-actions">${children}</span>
