@@ -20,7 +20,7 @@ import {
 } from '../racks.js';
 import { ViewRow, Field, RowDialog, IssuePill, copyText, openIp, deviceIcon, join, touch, isSwitch, switchCount } from './clients.js';
 import { rackPng, rackPdf } from '../rack-export.js';
-import { rackArt, looksFor, lookOf, autoLook, lookLabel, PORT_SIZES, guessPorts, portsOf } from '../rack-art.js';
+import { rackArt, looksFor, lookOf, autoLook, itemLook, lookLabel, PORT_SIZES, guessPorts, portsOf } from '../rack-art.js';
 
 const HOLD_MS = 350; // vasthouden voor slepen op een aanraakscherm
 const SLOP = 8; // zoveel px mag je vinger bewegen voor het slepen begint (anders is het scrollen)
@@ -79,7 +79,7 @@ export function elInfo(el, byId, links) {
   }
   if (el.type === 'shelf') {
     const on = (el.refs ?? []).map((id) => byId.get(id)).filter(Boolean);
-    return { title: el.label || 'Plank', sub: on.map((r) => r.zone || join(r.brand, r.model) || 'Toestel').join(' · '), icon: T.icon, on };
+    return { title: el.label || 'Shelf', sub: on.map((r) => r.zone || join(r.brand, r.model) || 'Toestel').join(' · '), icon: T.icon, on };
   }
   return { title: el.label || T.label, sub: el.label ? T.label : '', icon: T.icon };
 }
@@ -443,7 +443,7 @@ export function switchPortsOpt(e, info) {
 }
 
 /** Toestellen op een plank met hun plaats, voor de tekening. */
-export const shelfItems = (e, info) => shelfLayout(e).map((it) => ({ ...it, row: info.on?.find((r) => r.id === it.id) })).filter((it) => it.row);
+export const shelfItems = (e, info) => shelfLayout(e).map((it) => ({ ...it, look: e.looks?.[it.id] ?? '', row: info.on?.find((r) => r.id === it.id) })).filter((it) => it.row);
 
 /** Tekening van een element (zie rack-art.js), met de gegevens die ze nodig heeft. */
 function artFor(e, info, links, w, hpx) {
@@ -465,7 +465,7 @@ function ArtBody({ e, info, px, art, onSub }) {
   return html`<span class="rk-art" dangerouslySetInnerHTML=${{ __html: art.svg }}></span>
     ${lw > 0 && html`<span class="rk-plate" style=${`left:${lx}px;width:${lw}px`}>
       ${p ? html`<span class="rk-pline">${p.prefix ? html`<b class="rk-pre mono">${p.prefix}</b>` : null}<span class="rk-t ellipsis">${p.name || panelName(p)}</span></span>`
-        : html`<span class="rk-t ellipsis">${e.type === 'shelf' ? e.label || 'Plank' : info.title}</span>`}
+        : html`<span class="rk-t ellipsis">${e.type === 'shelf' ? e.label || 'Shelf' : info.title}</span>`}
       ${roomy && !p && e.type !== 'shelf' && info.sub && html`<span class="rk-s ellipsis">${info.sub}</span>`}
       ${roomy && p && html`<span class="rk-s ellipsis">${info.used}/${p.size} in gebruik</span>`}
     </span>`}
@@ -473,7 +473,7 @@ function ArtBody({ e, info, px, art, onSub }) {
       const r = info.on.find((x) => x.id === b.id);
       if (!r) return null;
       const n = r.zone || join(r.brand, r.model) || 'Toestel';
-      return html`<button type="button" key=${r.id} class="rk-box" style=${`left:${b.x}px;width:${b.w}px`} title=${n} aria-label=${n}
+      return html`<button type="button" key=${r.id} class=${'rk-box' + (b.top ? ' top' : '')} style=${`left:${b.x}px;width:${b.w}px` + (b.top ? `;--top:${b.top}px` : '')} title=${n} aria-label=${n}
         onClick=${(ev) => { ev.stopPropagation(); onSub?.(r); }}>
         ${b.lw > 0 && html`<span class=${'rk-boxname ellipsis' + (b.light ? '' : ' dark')} style=${`max-width:${b.lw}px`}>${n}</span>`}</button>`;
     })}
@@ -694,8 +694,7 @@ function LookRow({ v, row, onOpen }) {
   const own = v.look && v.look === cur;
   return html`<button type="button" class="rk-look-cur" onClick=${onOpen}>
     <span class="rk-look-img" dangerouslySetInnerHTML=${{ __html: rackArt({ ...v, id: 'preview', h: 1 }, row, 120, 26, { look: cur, named: false }).svg }}></span>
-    <span class="rk-look-t"><span class="small faint">Uiterlijk</span><b class="ellipsis">${lookLabel(cur)}</b></span>
-    <span class="small faint">${own ? 'Zelf gekozen' : 'Automatisch'}</span>
+    <span class="rk-look-t"><span class="small faint ellipsis">Uiterlijk · ${own ? 'zelf gekozen' : 'automatisch'}</span><b class="ellipsis">${lookLabel(cur)}</b></span>
     <${Icon} name="i_chev_right" size=${18} />
   </button>`;
 }
@@ -774,7 +773,7 @@ function PickDialog({ kind, rows, placed, rackId, near, value, multi, onPick, on
   const where = (r) => {
     const pl = placed.get(r.id);
     if (!pl) return '';
-    return (pl.rack.id === rackId ? 'Hier' : pl.rack.name || 'Rack') + ' · ' + (pl.shelf ? 'plank ' : '') + rangeLabel(pl.rack, pl.el);
+    return (pl.rack.id === rackId ? 'Hier' : pl.rack.name || 'Rack') + ' · ' + (pl.shelf ? 'shelf ' : '') + rangeLabel(pl.rack, pl.el);
   };
   const tap = (r) => {
     if (!multi) { onPick(r.id); onDismiss(); return; }
@@ -793,7 +792,7 @@ function PickDialog({ kind, rows, placed, rackId, near, value, multi, onPick, on
       <span class=${'rk-check' + (multi ? ' box' : '')}>${on && html`<${Icon} name="i_check" size=${16} />`}</span>
     </button>`;
   };
-  const title = multi ? 'Toestellen op de plank' : kind === 'panel' ? 'Kies een patchlat' : 'Kies een toestel';
+  const title = multi ? 'Toestellen op de shelf' : kind === 'panel' ? 'Kies een patchlat' : 'Kies een toestel';
   return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog rk-pickdlg" sticky>
     <div class="dialog-body">
       <div class="rk-pick-top">
@@ -822,7 +821,15 @@ function PickDialog({ kind, rows, placed, rackId, near, value, multi, onPick, on
 function ShelfEditor({ v, setV, byId, swp, setSwp, swl, onAdd }) {
   const lay = shelfLayout(v);
   const [selId, setSelId] = useState(null);
+  const [lookId, setLookId] = useState(null); // venster Uiterlijk voor dit toestel
   const cur = lay.find((it) => it.id === selId) ?? null;
+  // Een toestel op de shelf als los element, voor Uiterlijk (eigen keuze in v.looks).
+  const devEl = (id) => ({ type: 'device', id, h: 1, w: 'full', look: v.looks?.[id] ?? '' });
+  const setLook = (id, look) => {
+    const looks = { ...(v.looks ?? {}) };
+    if (look) looks[id] = look; else delete looks[id];
+    setV({ ...v, looks });
+  };
   const spotsOf = () => Object.fromEntries(lay.filter((it) => it.w > 0).map((it) => [it.id, [it.x, it.w]]));
   const occupied = (except) => {
     const used = Array(SHELF_COLS).fill(false);
@@ -841,7 +848,9 @@ function ShelfEditor({ v, setV, byId, swp, setSwp, swl, onAdd }) {
   const remove = (id) => {
     const spots = spotsOf();
     delete spots[id];
-    setV({ ...v, refs: v.refs.filter((x) => x !== id), spots });
+    const looks = { ...(v.looks ?? {}) };
+    delete looks[id];
+    setV({ ...v, refs: v.refs.filter((x) => x !== id), spots, looks });
     if (selId === id) setSelId(null);
   };
   const tapStrip = (ev) => {
@@ -856,18 +865,18 @@ function ShelfEditor({ v, setV, byId, swp, setSwp, swl, onAdd }) {
   const name = (r) => (r ? r.zone || join(r.brand, r.model) || 'Toestel' : 'Verwijderd toestel');
   const sideText = (it) => (!it.w ? 'Geen plaats meer' : it.w === SHELF_COLS ? 'volle breedte' : `${shelfWidthLabel(it.w)} · ${it.x === 0 ? 'links' : it.x + it.w === SHELF_COLS ? 'rechts' : 'midden'}`);
   return html`<div class="rk-shelf-ed">
-    <div class="rk-shelf-strip" onClick=${tapStrip} role="group" aria-label="Plank">
+    <div class="rk-shelf-strip" onClick=${tapStrip} role="group" aria-label="Shelf">
       ${lay.filter((it) => it.w > 0).map((it) => html`<button type="button" key=${it.id} class=${'rk-sb' + (it.id === selId ? ' on' : '')}
         style=${`left:${(it.x / SHELF_COLS) * 100}%;width:${(it.w / SHELF_COLS) * 100}%`}
         onClick=${(e) => { e.stopPropagation(); setSelId(it.id === selId ? null : it.id); }}><span class="ellipsis">${name(byId.get(it.id))}</span></button>`)}
-      ${!lay.length && html`<span class="rk-sb-empty">Nog niets op de plank</span>`}
+      ${!lay.length && html`<span class="rk-sb-empty">Nog niets op de shelf</span>`}
     </div>
-    <div class="small faint">${!lay.length ? '' : freeCols > 0 ? `Nog ${shelfWidthLabel(freeCols)} vrij${cur ? ' · tik op een lege plaats om het toestel te verzetten' : ''}` : 'Plank vol'}</div>
+    <div class="small faint">${!lay.length ? '' : freeCols > 0 ? `Nog ${shelfWidthLabel(freeCols)} vrij${cur ? ' · tik op een lege plaats om het toestel te verzetten' : ''}` : 'Shelf vol'}</div>
     ${lay.length > 0 && html`<div class="rk-srs">
       ${lay.map((it) => {
         const r = byId.get(it.id);
         const on = it.id === selId;
-        const sw = r && isSwitch(r);
+        const sw = r && (isSwitch(r) || itemLook({ look: v.looks?.[it.id], row: r }) === 'switch');
         return html`<div key=${it.id} class=${'rk-sr' + (on ? ' on' : '')}>
           <div class="rk-sr-row">
             <button type="button" class="rk-sr-head" aria-expanded=${on} onClick=${() => setSelId(on ? null : it.id)}>
@@ -875,7 +884,7 @@ function ShelfEditor({ v, setV, byId, swp, setSwp, swl, onAdd }) {
               <span class="rk-li-t"><b class="ellipsis">${name(r)}</b><span class=${'small ' + (it.w ? 'faint' : 'tone-text-red')}>${sideText(it)}</span></span>
               <${Icon} name="i_chev_down" size=${18} cls=${on ? 'flip' : ''} />
             </button>
-            <${IconButton} icon="i_close" label="Van de plank halen" onClick=${() => remove(it.id)} />
+            <${IconButton} icon="i_close" label="Van de shelf halen" onClick=${() => remove(it.id)} />
           </div>
           ${on && html`<div class="rk-sr-body">
             <div class="field">
@@ -889,19 +898,21 @@ function ShelfEditor({ v, setV, byId, swp, setSwp, swl, onAdd }) {
               </div>
             </div>
             ${it.w > 0 && it.w < SHELF_COLS && html`<div class="field">
-              <span class="field-label">Plaats op de plank</span>
+              <span class="field-label">Plaats op de shelf</span>
               <div class="rk-stepper">
                 <${IconButton} icon="i_back" label="Naar links" onClick=${() => move(it, -1)} />
                 <b>${it.x === 0 ? 'Links' : it.x + it.w === SHELF_COLS ? 'Rechts' : 'Midden'}</b>
                 <${IconButton} icon="i_back" cls="rot-right" label="Naar rechts" onClick=${() => move(it, 1)} />
               </div>
             </div>`}
+            ${r && html`<${LookRow} v=${devEl(it.id)} row=${r} onOpen=${() => setLookId(it.id)} />`}
             ${sw && html`<${PortChips} value=${swp[it.id] ?? r.swPorts} guess=${guessPorts(r) ?? 24} min=${usedMax(swl, it.id)} onPick=${(n) => setSwp({ ...swp, [it.id]: n })} />`}
           </div>`}
         </div>`;
       })}
     </div>`}
-    <${Button} icon="i_add" cls="align-start" onClick=${onAdd}>${lay.length ? 'Toestellen kiezen' : 'Toestellen op de plank zetten'}<//>
+    <${Button} icon="i_add" cls="align-start" onClick=${onAdd}>${lay.length ? 'Toestellen kiezen' : 'Toestellen op de shelf zetten'}<//>
+    ${lookId && byId.get(lookId) && html`<${LookDialog} v=${devEl(lookId)} row=${byId.get(lookId)} onPick=${(look) => setLook(lookId, look)} onDismiss=${() => setLookId(null)} />`}
   </div>`;
 }
 
@@ -1014,6 +1025,8 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
     if (v.type === 'shelf') {
       item.refs = v.refs;
       item.spots = Object.fromEntries(shelfLayout(v).filter((it) => it.w > 0).map((it) => [it.id, [it.x, it.w]]));
+      const looks = Object.fromEntries(Object.entries(v.looks ?? {}).filter(([id, k]) => v.refs.includes(id) && looksFor('device').some((l) => l.key === k)));
+      if (Object.keys(looks).length) item.looks = looks;
     }
     if (v.type !== 'device' && v.type !== 'panel') item.ref = '';
     // Een toestel of patchlat staat maar op één plaats: van een vorige plaats (ander rack, andere plank) weghalen.
@@ -1045,7 +1058,7 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
   const refRow = v.ref ? byId.get(v.ref) : null;
   // Staat het gekozen toestel al ergens anders? Dan verhuist het: zeg dat.
   const plOf = refRow && placed.get(refRow.id);
-  const movesFrom = plOf && !(el && plOf.el.id === el.id) ? `Verhuist van ${plOf.rack.id === rack.id ? '' : (plOf.rack.name || 'rack') + ' '}${plOf.shelf ? 'plank ' : ''}${rangeLabel(plOf.rack, plOf.el)}` : '';
+  const movesFrom = plOf && !(el && plOf.el.id === el.id) ? `Verhuist van ${plOf.rack.id === rack.id ? '' : (plOf.rack.name || 'rack') + ' '}${plOf.shelf ? 'shelf ' : ''}${rangeLabel(plOf.rack, plOf.el)}` : '';
   return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog rk-place" sticky>
     <div class="dialog-body">
       <div class="card-title">${el ? T.label + ' wijzigen' : 'Toevoegen aan ' + (rack.name || 'rack')}</div>
@@ -1057,7 +1070,7 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
         </div>
       </section>`}
       <section class="rk-sec">
-        <div class="rk-sec-h">${v.type === 'device' ? 'Toestel' : v.type === 'panel' ? 'Patchlat' : v.type === 'shelf' ? 'Op de plank' : T.label}</div>
+        <div class="rk-sec-h">${v.type === 'device' ? 'Toestel' : v.type === 'panel' ? 'Patchlat' : v.type === 'shelf' ? 'Op de shelf' : T.label}</div>
         ${(v.type === 'device' || v.type === 'panel') && html`
           <${ChosenCard} kind=${v.type} row=${refRow} placedText=${movesFrom} onOpen=${() => setSub('pick')} error=${tried && needRef} />
           ${tried && needRef && html`<span class="field-help tone-text-red" role="alert">${v.type === 'panel' ? 'Kies een patchlat.' : 'Kies een toestel.'}</span>`}`}
@@ -1223,7 +1236,7 @@ function ElementView({ client, rackId, elId, onDismiss, onEdit, onDevice, onPort
         <span class="dev-ic"><${Icon} name=${deviceIcon(x)} size=${18} /></span>
         <span class="rk-li-t"><b class="ellipsis">${x.zone || join(x.brand, x.model) || 'Toestel'}</b><span class="small faint ellipsis">${join(x.zone && join(x.brand, x.model), x.ip)}</span></span>
         <${Icon} name="i_back" size=${16} cls="flip faint" /></button>`)}</div>`
-        : html`<div class="sub">Nog niets op deze plank.</div>`}
+        : html`<div class="sub">Nog niets op deze shelf.</div>`}
     </div>`;
   } else if (el.label) {
     body = html`<div class="view-sec"><${ViewRow} label="Omschrijving" value=${el.label} /></div>`;
