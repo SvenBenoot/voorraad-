@@ -65,7 +65,7 @@ export function StepButton({ add, onClick, disabled, size = 44, label }) {
 export function BrandBar({ title, children, many }) {
   return html`<header class="bar brand-bar">
     <div class=${'bar-row' + (many ? ' many' : '')}>
-      <button type="button" class="logo logo-btn" aria-label="Start" title="Start" onClick=${toStart}>
+      <button type="button" class="logo logo-btn" aria-label="Home" title="Home" onClick=${toStart}>
         <img src="img/logo.svg" alt="" />
       </button>
       <span class="bar-sep"></span>
