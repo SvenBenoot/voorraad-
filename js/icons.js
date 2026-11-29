@@ -49,6 +49,7 @@ const AV = {
   i_page_land: line('M3 6.5h13.5L21 11v7.5H3z') + line('M16 6.5v5h5'),
   // Racks (1.35): blindplaat, plank met toestellen, kabelgoot; groter/passend tonen.
   rk_blank: line(rect(2.5, 8, 21.5, 16)) + solid(c(5, 12, 1.1) + c(19, 12, 1.1)),
+  rk_switch: line(rect(2.5, 7.5, 21.5, 16.5)) + solid(rect(5, 10.5, 7.5, 13.5) + rect(9, 10.5, 11.5, 13.5) + rect(13, 10.5, 15.5, 13.5) + rect(17, 10.5, 19.5, 13.5)),
   rk_shelf: line('M2.5 15.5h19M4.5 15.5v3M19.5 15.5v3') + line(rect(5.5, 10.5, 10.5, 15.5)) + line(rect(12.5, 8, 18, 15.5)),
   rk_cable: line(rect(2.5, 8, 21.5, 16)) + line('M6.5 8v4.5M10 8v4.5M13.5 8v4.5M17 8v4.5'),
   i_zoom_in: line(c(10.5, 10.5, 6.5)) + line('M15.4 15.4L21 21M7.5 10.5h6M10.5 7.5v6'),

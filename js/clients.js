@@ -5,7 +5,7 @@
 // In de code heet een project 'client' en een regel 'row' ('projects' zijn de lijsten van het onderdeel Taken).
 
 // Zelfde als in store.js (hier apart, want store.js gebruikt dit bestand).
-import { normItems, rackHeight, rangeLabel } from './racks.js';
+import { normItems, rackHeight, rangeLabel, placements } from './racks.js';
 
 const collator = new Intl.Collator('nl-BE', { sensitivity: 'base', numeric: true });
 const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -15,8 +15,8 @@ export const MARKETS = [{ key: 'B2B', label: 'Zakelijk' }, { key: 'B2C', label: 
 
 /** Systemen (categorieën) van een toestel, per soort klant. */
 export const SYSTEMS = {
-  B2B: ['Aansturing', 'Audio distributie', 'Media over IP', 'Monitors', 'Digital signage', 'Videoconferentie', 'Presentatie', 'Netwerk'],
-  B2C: ['Aansturing', 'Multiroom audio', 'Versterkers', 'Media over IP', "Tv's", 'Netwerk', 'Cinema'],
+  B2B: ['Aansturing', 'Audio distributie', 'Media over IP', 'Monitors', 'Digital signage', 'Videoconferentie', 'Presentatie', 'Netwerk', 'Switch'],
+  B2C: ['Aansturing', 'Multiroom audio', 'Versterkers', 'Media over IP', "Tv's", 'Netwerk', 'Switch', 'Cinema'],
 };
 export const systemsFor = (market) => (SYSTEMS[market] ?? [...new Set([...SYSTEMS.B2B, ...SYSTEMS.B2C])]);
 
@@ -28,6 +28,8 @@ export const issueOf = (key) => ISSUES.find((x) => x.key === key);
 /** Gangbare aantallen poorten van een patchlat. */
 export const PANEL_SIZES = [12, 16, 24, 48];
 export const MAX_PORTS = 96;
+/** Hoogste poortnummer van een switch (en het grootste aantal poorten). */
+export const MAX_SWITCH_PORTS = 50;
 
 // ---- velden
 
@@ -39,11 +41,15 @@ export const MAX_PORTS = 96;
 export const KINDS = {
   device: {
     label: 'Toestel', many: 'Toestellen', one: 'toestel', some: 'toestellen', icon: 'devices',
+    // Indeling sinds 1.38: eerst wat het is, dan waar, dan de rest. Switch, poort en switchlocatie (link) hebben in het
+    // formulier een eigen blok: je kiest een switch uit de toestellen (switchId) en een poort; de tekst volgt vanzelf.
     groups: [
+      { title: 'Toestel', fields: [
+        { key: 'zone', label: 'Naam / zone', hint: 'bv. Scherm links', wide: true, suggest: true },
+      ] },
       { title: 'Locatie', fields: [
         { key: 'floor', label: 'Verdieping', hint: 'bv. Gelijkvloers', suggest: true },
-        { key: 'room', label: 'Fysieke locatie', hint: 'bv. Vergaderzaal 1', suggest: true },
-        { key: 'zone', label: 'Zone / toestel', hint: 'bv. Scherm links', wide: true },
+        { key: 'room', label: 'Ruimte', hint: 'bv. Vergaderzaal 1', suggest: true },
       ] },
       { title: 'Hardware', fields: [
         { key: 'brand', label: 'Merk', hint: 'bv. Samsung', suggest: 'brands' },
@@ -53,18 +59,21 @@ export const KINDS = {
       { title: 'Netwerk', fields: [
         { key: 'ip', label: 'IP-adres', hint: 'bv. 192.168.1.20', mono: true, warn: true, fmt: 'ip', wide: true },
         { key: 'mac', label: 'MAC-adres', hint: 'AA:BB:CC:DD:EE:FF', mono: true, warn: true, scan: true, wide: true, fmt: 'mac' },
-        { key: 'patch', label: 'Patchpunt', hint: 'bv. A12', mono: true, unique: true, fmt: 'patch' },
-        { key: 'switch', label: 'Switch', suggest: true },
-        { key: 'port', label: 'Poort', hint: 'bv. 12', mono: true },
-        { key: 'switchLoc', label: 'Switchlocatie', hint: 'bv. Rack', suggest: true },
+      ] },
+      { title: 'Aansluiting', fields: [
+        { key: 'patch', label: 'Patchpunt', hint: 'bv. A12', mono: true, unique: true, fmt: 'patch', wide: true },
+        { key: 'switch', label: 'Switch', link: true },
+        { key: 'port', label: 'Poort', hint: 'bv. 12', mono: true, fmt: 'port', link: true },
+        { key: 'switchLoc', label: 'Switchlocatie', link: true },
       ] },
       { title: 'Opvolging', fields: [
         { key: 'phase', label: 'Projectfase', suggest: true },
         { key: 'note', label: 'Opmerkingen', multiline: true, wide: true },
       ] },
     ],
-    // Niet als tekstveld: system (keuze), issue (keuze), notOurs (aan/uit).
-    extra: ['system', 'issue', 'notOurs'],
+    // Niet als tekstveld: system (keuze), issue (keuze), notOurs (aan/uit), swPorts (poorten van een switch),
+    // switchId (de switch waarop het toestel zit).
+    extra: ['system', 'issue', 'notOurs', 'swPorts', 'switchId'],
   },
   vlan: {
     label: 'VLAN', many: "VLAN's", one: 'VLAN', some: "VLAN's", icon: 'network',
@@ -187,7 +196,10 @@ export function normRow(x) {
     r.notOurs = !!x.notOurs;
     // Aantal poorten van een switch (sinds 1.37); 0 = niet ingevuld.
     const sp = Math.round(+x.swPorts);
-    r.swPorts = sp >= 1 && sp <= 96 ? sp : 0;
+    r.swPorts = sp >= 1 && sp <= MAX_SWITCH_PORTS ? sp : 0;
+    // De switch waarop dit toestel zit (sinds 1.38; vroeger enkel de naam in het veld switch).
+    r.switchId = str(x.switchId);
+    if (r.switchId === r.id) r.switchId = '';
   }
   if (kind === 'login') r.secret = str(x.secret);
   if (kind === 'rack') {
@@ -247,12 +259,61 @@ export function findSame(rows, kind, field, value, except) {
   return rows.find((r) => r.kind === kind && r.id !== except && !r.deletedAt && keyOf(field, r[field]) === k) ?? null;
 }
 
+// ---- switch en poort (sinds 1.38)
+
+/** Naam van een switch zoals ze bij de toestellen erop staat: de naam/zone, anders merk en model. */
+export const switchName = (sw) => sw.zone.trim() || [sw.brand, sw.model].filter((t) => t.trim()).join(' ') || 'Switch';
+/** Poortnummer als getal (0 als er geen geldig nummer staat). */
+export const portNum = (v) => { const n = parseInt(str(v).replace(/\D/g, ''), 10); return Number.isFinite(n) ? n : 0; };
+
+/**
+ * De switch waarop toestel [r] zit, als toestel van dezelfde klant: via switchId, of (oude gegevens) via de naam in het
+ * veld switch als die bij precies één toestel past. Anders null (dan staat er enkel een naam).
+ */
+export function switchOf(rows, r) {
+  if (r.kind !== 'device') return null;
+  if (r.switchId) {
+    const s = rows.find((x) => x.id === r.switchId && x.kind === 'device' && !x.deletedAt);
+    if (s) return s;
+  }
+  const k = uniqKey(r.switch);
+  if (!k) return null;
+  const hits = rows.filter((x) => x.kind === 'device' && x.id !== r.id && !x.deletedAt
+    && (uniqKey(x.zone) === k || uniqKey(switchName(x)) === k || uniqKey(rowName(x)) === k));
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** Waar een switch staat: rack en U als ze in een rack zit, anders verdieping en ruimte. */
+export function switchLocOf(rows, sw) {
+  const pl = placements(rows.filter((r) => r.kind === 'rack' && !r.deletedAt)).get(sw.id);
+  if (pl) return [pl.rack.name || 'Rack', rangeLabel(pl.rack, pl.el)].join(' ');
+  return [sw.floor, sw.room].filter((t) => t && t.trim()).join(' · ');
+}
+
+/** Sleutel van de switch van [r] om te vergelijken: id als ze bij de toestellen staat, anders de naam. */
+const switchKey = (rows, r) => { const s = switchOf(rows, r); return s ? 'id:' + s.id : uniqKey(r.switch) ? 'n:' + uniqKey(r.switch) : ''; };
+
+/** Toestellen per switch en poort: Map switchId → Map(poortnummer → toestel). Enkel switches die bij de toestellen staan. */
+export function switchLinks(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    if (r.kind !== 'device' || r.deletedAt) continue;
+    const n = portNum(r.port);
+    const s = n && switchOf(rows, r);
+    if (!s) continue;
+    if (!out.has(s.id)) out.set(s.id, new Map());
+    const m = out.get(s.id);
+    if (!m.has(n)) m.set(n, r);
+  }
+  return out;
+}
+
 /** Ander toestel op dezelfde switch en poort (beide ingevuld), of null. */
 export function sameSwitchPort(rows, r, except) {
-  const sw = uniqKey(r.switch);
-  const port = uniqKey(r.port);
-  if (!sw || !port) return null;
-  return rows.find((x) => x.kind === 'device' && x.id !== except && !x.deletedAt && uniqKey(x.switch) === sw && uniqKey(x.port) === port) ?? null;
+  const sw = switchKey(rows, r);
+  const n = portNum(r.port);
+  if (!sw || !n) return null;
+  return rows.find((x) => x.kind === 'device' && x.id !== except && !x.deletedAt && portNum(x.port) === n && switchKey(rows, x) === sw) ?? null;
 }
 
 /** Ids van regels die een waarde delen met een andere regel, per veld: { serial: Set, patch: Set, … }; bij toestellen ook swport. */
@@ -271,8 +332,11 @@ export function duplicates(rows, kind) {
   if (kind === 'device') {
     const seen = new Map();
     for (const r of rows) {
-      if (r.kind !== 'device' || !uniqKey(r.switch) || !uniqKey(r.port)) continue;
-      const k = uniqKey(r.switch) + '|' + uniqKey(r.port);
+      if (r.kind !== 'device' || r.deletedAt) continue;
+      const sw = switchKey(rows, r);
+      const n = portNum(r.port);
+      if (!sw || !n) continue;
+      const k = sw + '|' + n;
       seen.set(k, [...(seen.get(k) ?? []), r.id]);
     }
     out.swport = new Set([...seen.values()].filter((ids) => ids.length > 1).flat());
@@ -363,6 +427,11 @@ export const FORMATS = {
     check: () => '',
   },
   prefix: { clean: tidyPrefix, keep: /[a-z]/i, check: () => '' },
+  // Poort van een switch: enkel cijfers, 1 tot 50.
+  port: {
+    clean: (t) => t.replace(/\D/g, '').replace(/^0+/, '').slice(0, 2), keep: /\d/, inputmode: 'numeric',
+    check: (v) => (portNum(v) >= 1 && portNum(v) <= MAX_SWITCH_PORTS && /^\d+$/.test(v) ? '' : `Poort tussen 1 en ${MAX_SWITCH_PORTS}.`),
+  },
 };
 
 /** MAC-adres uit een gescande code halen (ook als er andere tekst rond staat); null als er geen in zit. */

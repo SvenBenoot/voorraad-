@@ -12,14 +12,15 @@ import { useData, IconButton, Button, SearchField, Dialog, DialogButtons, Confir
 import { ShareDialog } from './settings.js';
 import {
   rowsOf, rowName, findSame, words, hit, rowText, patchMap, portLabel, panelName, portUsed, parsePatch, inRange, isCidr, isIp, SORTS,
+  switchLinks, switchOf, switchName,
 } from '../clients.js';
 import {
   TYPES, TYPE_KEYS, WIDTHS, FACES, RACK_SIZES, MAX_U, DEFAULT_U, faceLabel, otherFace, facesOf, topOf, check, findSpot, freeU, largestGap,
   occupancy, overlapping, sideOn, cellKey, uLabel, rangeLabel, placements, resize, elemId, SHELF_COLS, SHELF_WIDTHS, shelfLayout, shelfWidthLabel,
 } from '../racks.js';
-import { ViewRow, Field, Datalist, RowDialog, IssuePill, copyText, openIp, deviceIcon, join, touch, isSwitch } from './clients.js';
+import { ViewRow, Field, RowDialog, IssuePill, copyText, openIp, deviceIcon, join, touch, isSwitch, switchCount } from './clients.js';
 import { rackPng, rackPdf } from '../rack-export.js';
-import { rackArt, looksFor, lookOf, autoLook, lookLabel, PORT_SIZES, guessPorts } from '../rack-art.js';
+import { rackArt, looksFor, lookOf, autoLook, lookLabel, PORT_SIZES, guessPorts, portsOf } from '../rack-art.js';
 
 const HOLD_MS = 350; // vasthouden voor slepen op een aanraakscherm
 const SLOP = 8; // zoveel px mag je vinger bewegen voor het slepen begint (anders is het scrollen)
@@ -66,7 +67,9 @@ export function elInfo(el, byId, links) {
     const r = byId.get(el.ref);
     if (!r) return { title: 'Verwijderd toestel', sub: '', icon: 'devices', missing: true };
     const what = join(r.brand, r.model);
-    return { title: r.zone || what || r.room || 'Toestel', sub: join(r.zone && what, r.ip), icon: deviceIcon(r), row: r, what };
+    // Switch: welke poorten in gebruik zijn (Map poortnummer → toestel), als links ook de switches kent (linksOf).
+    const swUsed = links?.sw && isSwitch(r) ? links.sw.get(r.id) ?? new Map() : null;
+    return { title: r.zone || what || r.room || 'Toestel', sub: join(r.zone && what, r.ip), icon: deviceIcon(r), row: r, what, swUsed };
   }
   if (el.type === 'panel') {
     const p = byId.get(el.ref);
@@ -173,7 +176,7 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
   }
 
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const links = patchMap(rows);
+  const links = linksOf(rows);
   const placed = placements(racks);
   const devices = rows.filter((r) => r.kind === 'device');
   const panels = rows.filter((r) => r.kind === 'panel');
@@ -425,6 +428,20 @@ function RackFace({ rack, face, rowH, byId, links, occ, bad, hits, title, free, 
   </section>`;
 }
 
+/** Koppelingen voor de tekeningen: patchpunten (Map "A12" → toestel) met .sw = toestellen per switch en poort. */
+export function linksOf(rows) {
+  const links = patchMap(rows);
+  links.sw = switchLinks(rows);
+  return links;
+}
+
+/** Poorten van een switch in gebruik (true/false per poort), voor de tekening; null als het geen switch-tekening is. */
+export function switchPortsOpt(e, info) {
+  if (e.type !== 'device' || !info.swUsed || lookOf(e, info.row) !== 'switch') return null;
+  const n = Math.min(50, portsOf(info.row));
+  return Array.from({ length: n }, (_, i) => info.swUsed.has(i + 1));
+}
+
 /** Toestellen op een plank met hun plaats, voor de tekening. */
 export const shelfItems = (e, info) => shelfLayout(e).map((it) => ({ ...it, row: info.on?.find((r) => r.id === it.id) })).filter((it) => it.row);
 
@@ -433,6 +450,8 @@ function artFor(e, info, links, w, hpx) {
   if (w < 24 || hpx < 6) return null;
   const opt = { named: true };
   if (e.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
+  const sp = switchPortsOpt(e, info);
+  if (sp) opt.ports = sp;
   if (e.type === 'shelf') opt.items = shelfItems(e, info);
   if ((e.type === 'blank' || e.type === 'cable') && !e.label) opt.named = false;
   return rackArt(e, info.row, w, hpx, opt);
@@ -631,7 +650,7 @@ function RackDialog({ client, rackId, onDismiss, onSaved }) {
         <${Field} f=${{ key: 'name', label: 'Naam', hint: 'bv. Rack 1' }} value=${v.name} onInput=${set('name')} error=${tried || twin ? errName : ''}
           autoFocus=${!rack && !touch()} />
         <${Field} f=${{ key: 'location', label: 'Locatie', hint: 'bv. Serverlokaal' }} value=${v.location} onInput=${set('location')}
-          listId=${locs.length ? 'dl-rk-loc' : null} />
+          options=${locs} />
       </div>
       <div class="field">
         <span class="field-label">Hoogte</span>
@@ -652,11 +671,9 @@ function RackDialog({ client, rackId, onDismiss, onSaved }) {
       </div>
       <div class="fgrid">
         <${Field} f=${{ key: 'model', label: 'Type', hint: 'bv. 19" 600 × 800 mm', wide: true }} value=${v.model} onInput=${set('model')}
-          listId=${models.length ? 'dl-rk-model' : null} />
+          options=${models} />
         <${Field} f=${{ key: 'note', label: 'Opmerkingen', multiline: true, wide: true }} value=${v.note} onInput=${set('note')} />
       </div>
-      <${Datalist} id="dl-rk-loc" options=${locs} />
-      <${Datalist} id="dl-rk-model" options=${models} />
       ${rack && html`<${Button} kind="ghost" icon="i_delete" cls="danger-text align-start" onClick=${() => setAsk('delete')}>Rack verwijderen…<//>`}
     </div>
     <${DialogButtons}>
@@ -704,15 +721,19 @@ function LookDialog({ v, row, onPick, onDismiss }) {
 }
 
 /** Aantal poorten van een switch kiezen. */
-function PortChips({ value, guess, onPick }) {
+function PortChips({ value, guess, min = 0, onPick }) {
   return html`<div class="field">
     <span class="field-label">Aantal poorten</span>
     <div class="chip-wrap" role="group" aria-label="Aantal poorten">
-      ${PORT_SIZES.map((n) => html`<button type="button" key=${n} class=${'fchip' + (value === n ? ' on' : '')} aria-pressed=${value === n} onClick=${() => onPick(n)}>${n}</button>`)}
+      ${PORT_SIZES.map((n) => html`<button type="button" key=${n} class=${'fchip' + (value === n ? ' on' : '')} aria-pressed=${value === n}
+        disabled=${n < min} onClick=${() => onPick(n)}>${n}</button>`)}
     </div>
-    ${!value && guess && html`<span class="field-help faint">Nu ${guess} (uit het model)</span>`}
+    ${min > 0 ? html`<span class="field-help faint">Poort ${min} is in gebruik.</span>`
+      : !value && guess ? html`<span class="field-help faint">Nu ${guess} (uit het model)</span>` : null}
   </div>`;
 }
+/** Hoogste poort in gebruik op switch [id] (0 = geen). */
+const usedMax = (swl, id) => Math.max(0, ...(swl.get(id)?.keys() ?? []));
 
 /** Gekozen toestel of patchlat als kaart; tik om een ander te kiezen. Niets gekozen: een duidelijke knop. */
 function ChosenCard({ kind, row, placedText, onOpen, error }) {
@@ -798,7 +819,7 @@ function PickDialog({ kind, rows, placed, rackId, near, value, multi, onPick, on
 }
 
 /** Plank: welke toestellen erop staan, waar en hoe breed. Tik op een toestel om het te kiezen, tik op een lege plaats om het daar te zetten. */
-function ShelfEditor({ v, setV, byId, swp, setSwp, onAdd }) {
+function ShelfEditor({ v, setV, byId, swp, setSwp, swl, onAdd }) {
   const lay = shelfLayout(v);
   const [selId, setSelId] = useState(null);
   const cur = lay.find((it) => it.id === selId) ?? null;
@@ -875,7 +896,7 @@ function ShelfEditor({ v, setV, byId, swp, setSwp, onAdd }) {
                 <${IconButton} icon="i_back" cls="rot-right" label="Naar rechts" onClick=${() => move(it, 1)} />
               </div>
             </div>`}
-            ${sw && html`<${PortChips} value=${swp[it.id] ?? r.swPorts} guess=${guessPorts(r) ?? 24} onPick=${(n) => setSwp({ ...swp, [it.id]: n })} />`}
+            ${sw && html`<${PortChips} value=${swp[it.id] ?? r.swPorts} guess=${guessPorts(r) ?? 24} min=${usedMax(swl, it.id)} onPick=${(n) => setSwp({ ...swp, [it.id]: n })} />`}
           </div>`}
         </div>`;
       })}
@@ -919,6 +940,7 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
   const racks = racksOf(rows);
   const placed = placements(racks);
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const swl = switchLinks(rows);
   const [v, setV] = useState(() => {
     if (el) return { ...el, refs: el.refs ?? [], spots: el.spots ?? {} };
     const type = preset.type ?? 'device';
@@ -1037,13 +1059,13 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
         ${(v.type === 'device' || v.type === 'panel') && html`
           <${ChosenCard} kind=${v.type} row=${refRow} placedText=${movesFrom} onOpen=${() => setSub('pick')} error=${tried && needRef} />
           ${tried && needRef && html`<span class="field-help tone-text-red" role="alert">${v.type === 'panel' ? 'Kies een patchlat.' : 'Kies een toestel.'}</span>`}`}
-        ${v.type === 'shelf' && html`<${ShelfEditor} v=${v} setV=${setV} byId=${byId} swp=${swp} setSwp=${setSwp} onAdd=${() => setSub('shelf')} />`}
+        ${v.type === 'shelf' && html`<${ShelfEditor} v=${v} setV=${setV} byId=${byId} swp=${swp} setSwp=${setSwp} swl=${swl} onAdd=${() => setSub('shelf')} />`}
         ${v.type !== 'device' && v.type !== 'panel' && v.type !== 'shelf' && html`<div class="fgrid">
           <${Field} f=${{ key: 'label', label: 'Omschrijving', hint: T.hint, wide: true }} value=${v.label} onInput=${(x) => setV({ ...v, label: x })} />
         </div>`}
         ${looksFor(v.type).length > 0 && (v.type !== 'device' || refRow) && html`<${LookRow} v=${v} row=${refRow} onOpen=${() => setSub('look')} />`}
         ${v.type === 'device' && refRow && lookOf(v, refRow) === 'switch' && html`<${PortChips} value=${swp[refRow.id] ?? refRow.swPorts}
-          guess=${guessPorts(refRow) ?? 24} onPick=${(n) => setSwp({ ...swp, [refRow.id]: n })} />`}
+          guess=${guessPorts(refRow) ?? 24} min=${usedMax(swl, refRow.id)} onPick=${(n) => setSwp({ ...swp, [refRow.id]: n })} />`}
       </section>
       <section class="rk-sec">
         <div class="rk-sec-h">Plaats in het rack</div>
@@ -1124,6 +1146,8 @@ function viewArt(el, info, links) {
   const w = el.w === 'full' ? 340 : 200;
   const opt = { named: false };
   if (el.type === 'panel' && info.row) opt.ports = info.row.ports.map((_, i) => portUsed(info.row, i, links));
+  const sp = switchPortsOpt(el, info);
+  if (sp) opt.ports = sp;
   if (el.type === 'shelf') opt.items = shelfItems(el, info);
   return rackArt({ ...el, h: Math.min(4, el.h) }, info.row, w, hpx, opt).svg;
 }
@@ -1136,7 +1160,7 @@ function ElementView({ client, rackId, elId, onDismiss, onEdit, onDevice, onPort
   useEffect(() => { if (!el) onDismiss(); }, [!el]);
   if (!el) return null;
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const links = patchMap(rows);
+  const links = linksOf(rows);
   const info = elInfo(el, byId, links);
   const T = TYPES[el.type];
   const r = info.row;
@@ -1156,6 +1180,7 @@ function ElementView({ client, rackId, elId, onDismiss, onEdit, onDevice, onPort
       <span class="banner-body"><b>${el.type === 'panel' ? 'Deze patchlat is verwijderd' : 'Dit toestel is verwijderd'}</b><span>Zet het terug via de prullenmand, of haal het uit het rack.</span></span></div>`;
   } else if (el.type === 'device') {
     const vlan = vlanOf(rows, r.ip);
+    const sw = switchOf(rows, r);
     const p = parsePatch(r.patch);
     const lat = p && rows.find((x) => x.kind === 'panel' && x.prefix === p.prefix);
     body = html`<div class="view-sec">
@@ -1167,9 +1192,16 @@ function ElementView({ client, rackId, elId, onDismiss, onEdit, onDevice, onPort
       ${!r.ip && vlan && html`<${ViewRow} label="VLAN" value=${rowName(vlan)} />`}
       ${r.serial && html`<${ViewRow} label="Serienummer" value=${r.serial} mono actions=${[copy(r.serial, 'Serienummer')]} />`}
       ${r.patch && html`<${ViewRow} label="Patchpunt" value=${r.patch} mono note=${lat ? join('Patchlat ' + lat.prefix, lat.name, lat.ports[p.n - 1]?.desc) : null} />`}
-      ${(r.switch || r.port) && html`<${ViewRow} label="Switch" value=${join(r.switch, r.port && 'poort ' + r.port)} />`}
+      ${(sw || r.switch) && html`<${ViewRow} label="Switch" value=${join(sw ? switchName(sw) : r.switch, r.port && 'poort ' + r.port)}
+        actions=${[sw && { icon: 'i_chev_right', label: 'Switch bekijken', onClick: () => onDevice(sw) }]} />`}
       ${r.system && html`<${ViewRow} label="Systeem" value=${r.system} />`}
-      ${!r.ip && !r.mac && !r.serial && !r.patch && !r.switch && !(r.floor || r.room) && html`<div class="sub">Nog geen gegevens ingevuld.</div>`}
+      ${!r.ip && !r.mac && !r.serial && !r.patch && !r.switch && !(r.floor || r.room) && !info.swUsed && html`<div class="sub">Nog geen gegevens ingevuld.</div>`}
+      ${info.swUsed && html`<div class="fgroup-title">Poorten · ${info.swUsed.size} in gebruik</div>
+        <div class="rk-pgrid" role="list">${Array.from({ length: switchCount(r) || Math.max(24, ...info.swUsed.keys()) }, (_, i) => {
+          const dev = info.swUsed.get(i + 1);
+          return html`<button type="button" key=${i} role="listitem" class=${'pg' + (dev ? ' fill' : '')} disabled=${!dev} title=${dev ? rowName(dev) : ''}
+            onClick=${() => dev && onDevice(dev)}><b>${i + 1}</b><span class="pg-sub">${dev ? dev.zone || rowName(dev) : ''}</span></button>`;
+        })}</div>`}
     </div>`;
   } else if (el.type === 'panel') {
     body = html`<div class="view-sec">

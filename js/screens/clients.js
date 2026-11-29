@@ -19,6 +19,7 @@ import {
   MARKETS, KINDS, CLIENT_GROUPS, ISSUES, PANEL_SIZES, MAX_PORTS, SORTS, fieldsOf, systemsFor, issueOf, liveClients, rowsOf,
   rowName, findSame, duplicates, tidyMac, tidyFreq, uniqKey, words, rowText, clientText, hit, hitLabel, FORMATS, parsePatch, patchKey,
   portLabel, panelName, patchMap, portUsed, macFrom, inRange, isCidr, isIp, tidyPrefix, sameSwitchPort,
+  MAX_SWITCH_PORTS, switchOf, switchName, switchLocOf, switchLinks, portNum,
 } from '../clients.js';
 import { clientXlsx } from '../clients-export.js';
 import * as vault from '../vault.js';
@@ -45,11 +46,17 @@ function useTable() {
 const SYSTEM_ICON = {
   Aansturing: 'remote', 'Audio distributie': 'speaker', 'Media over IP': 'settings_ethernet', Monitors: 'tv',
   'Digital signage': 'monitor', Videoconferentie: 'video', Presentatie: 'present_to_all', Netwerk: 'network',
-  'Multiroom audio': 'speakers', Versterkers: 'amp', "Tv's": 'tv', Cinema: 'theaters',
+  'Multiroom audio': 'speakers', Versterkers: 'amp', "Tv's": 'tv', Cinema: 'theaters', Switch: 'rk_switch',
 };
-export const deviceIcon = (r) => SYSTEM_ICON[r.system] ?? 'device';
-/** Is dit toestel een switch (dan kun je het aantal poorten kiezen)? Ook als het al een aantal heeft. */
-export const isSwitch = (r) => !!+r.swPorts || autoLook({ type: 'device' }, r) === 'switch' || (r.system === 'Netwerk' && !/router|firewall|access ?point|\bap\b|wifi/i.test(`${r.zone} ${r.model}`));
+export const deviceIcon = (r) => ((!r.system || r.system === 'Netwerk') && isSwitch(r) ? 'rk_switch' : SYSTEM_ICON[r.system] ?? 'device');
+/**
+ * Is dit toestel een switch (dan kies je het aantal poorten en kun je er toestellen op aansluiten)? Systeem Switch,
+ * of al een aantal poorten, of (zonder ander systeem dan Netwerk) een merk/model dat op een switch wijst.
+ */
+export const isSwitch = (r) => r.system === 'Switch' || !!+r.swPorts
+  || ((!r.system || r.system === 'Netwerk') && autoLook({ type: 'device' }, { ...r, system: '' }) === 'switch');
+/** Aantal poorten van een switch: zelf ingevuld of uit het model; 0 = niet gekend. */
+export const switchCount = (r) => Math.min(MAX_SWITCH_PORTS, +r.swPorts || guessPorts(r) || 0);
 
 /** Tekst naar het klembord, met een korte melding. */
 export async function copyText(text, what = 'Gekopieerd') {
@@ -228,15 +235,24 @@ export function ClientTrashScreen() {
 // ---- velden
 
 /** Eerder gebruikte waarden voor een veld, als keuzelijst onder het invoerveld. */
-function suggestionsFor(d, clientId, kind, f) {
-  const out = new Set();
-  const addAll = (list) => { for (const v of list) if (v && v.trim()) out.add(v.trim()); };
+function suggestionsFor(d, clientId, kind, f, cur = {}) {
+  // Telling per waarde (zelfde schrijfwijze telt samen), om de meest gebruikte eerst te tonen.
+  const count = new Map();
+  const first = new Set(); // waarden die voorrang krijgen (bv. ruimtes op de gekozen verdieping)
+  const addAll = (list, boost) => {
+    for (const v of list) {
+      const t = (v ?? '').trim();
+      if (!t) continue;
+      count.set(t, (count.get(t) ?? 0) + 1);
+      if (boost) first.add(t);
+    }
+  };
   if (f.suggest === 'brands') {
     addAll(d.clientRows.filter((r) => !r.deletedAt && r.brand != null).map((r) => r.brand));
     addAll(d.brands);
   } else if (f.suggest === 'partners') {
     addAll(d.clients.flatMap((c) => [c.netPartner, c.signPartner]));
-    out.add('NVT');
+    addAll(['NVT']);
   } else if (f.suggest === 'devices') {
     // Logins: namen van de toestellen van deze klant.
     addAll(rowsOf(d, clientId, 'device').flatMap((r) => [r.zone && join(r.brand, r.model, r.zone), join(r.brand, r.model)]));
@@ -245,9 +261,17 @@ function suggestionsFor(d, clientId, kind, f) {
   } else if (f.suggest) {
     // Ruimtes en verdiepingen: ook die van de andere lijsten van deze klant (bv. een frequentie in dezelfde zaal).
     const shared = f.key === 'room' || f.key === 'floor';
-    addAll(rowsOf(d, clientId).filter((r) => (shared || r.kind === kind) && typeof r[f.key] === 'string').map((r) => r[f.key]));
+    const rows = rowsOf(d, clientId).filter((r) => (shared || r.kind === kind) && typeof r[f.key] === 'string');
+    // Ruimtes van de gekozen verdieping en modellen van het gekozen merk eerst.
+    const near = f.key === 'room' && cur.floor?.trim() ? (r) => uniqKey(r.floor) === uniqKey(cur.floor)
+      : f.key === 'model' && cur.brand?.trim() ? (r) => uniqKey(r.brand) === uniqKey(cur.brand) : null;
+    for (const r of rows) addAll([r[f.key]], near?.(r));
+    // Modellen ook uit andere projecten (zelfde merk), maar na die van dit project.
+    if (f.key === 'model' && cur.brand?.trim()) {
+      for (const r of d.clientRows) if (!r.deletedAt && r.clientId !== clientId && r.kind === kind && uniqKey(r.brand) === uniqKey(cur.brand) && r.model) addAll([r.model]);
+    }
   }
-  return [...out].sort(collator.compare).slice(0, 80);
+  return [...count.keys()].sort((a, b) => (first.has(b) - first.has(a)) || count.get(b) - count.get(a) || collator.compare(a, b)).slice(0, 80);
 }
 
 /** Foutmelding als een ingevuld veld met een vaste vorm (IP, MAC…) niet klopt, anders ''. */
@@ -261,9 +285,13 @@ const fmtError = (f, value) => {
  * (scannen of kiezen). Velden met een vaste vorm (f.fmt) worden tijdens het typen bijgewerkt: enkel cijfers en punten
  * bij een IP-adres, AA:BB:… bij een MAC-adres. Of de vorm klopt, zie je zodra je het veld verlaat of op Bewaren tikt.
  */
-export function Field({ f, value, onInput, error, warn, help, listId, onScan, button, buttons, autoFocus, tried, children }) {
+export function Field({ f, value, onInput, error, warn, help, options, onScan, button, buttons, autoFocus, tried, children }) {
   const F = FORMATS[f.fmt];
   const [left, setLeft] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const inRef = useRef(null);
+  const blurT = useRef(0);
+  const sugg = focus ? pickSuggestions(options, value) : [];
   const err = error || (left || tried ? fmtError(f, value) : '');
   const caps = ['serial', 'mac', 'patch', 'prefix'].includes(f.key) ? 'characters' : f.mono || f.type === 'email' ? 'off' : 'sentences';
   const typed = (e) => {
@@ -283,7 +311,10 @@ export function Field({ f, value, onInput, error, warn, help, listId, onScan, bu
   };
   const props = {
     value, placeholder: f.hint ?? '', class: (err ? 'err ' : '') + (f.mono ? 'mono-in' : ''), 'aria-invalid': err ? 'true' : null,
-    onInput: typed, onBlur: () => setLeft(true), autoFocus, autocapitalize: caps,
+    onInput: typed, autoFocus, autocapitalize: caps, ref: inRef,
+    onFocus: () => { clearTimeout(blurT.current); setFocus(true); },
+    // Even wachten: een tik op een voorstel komt na het verlaten van het veld.
+    onBlur: () => { setLeft(true); blurT.current = setTimeout(() => setFocus(false), 220); },
     autocorrect: f.mono || f.type ? 'off' : null, spellcheck: f.mono || f.type ? false : null,
   };
   const btns = (buttons ?? [button, onScan && { icon: 'i_scan', label: f.label + ' scannen', title: 'Scannen', onClick: onScan }]).filter(Boolean);
@@ -291,7 +322,7 @@ export function Field({ f, value, onInput, error, warn, help, listId, onScan, bu
     <span class="field-label">${f.label}</span>
     <span class=${'field-in' + (btns.length ? ' has-btn n' + btns.length : '')}>
       ${f.multiline ? html`<textarea rows="3" ...${props}></textarea>`
-        : html`<input type=${f.type ?? 'text'} inputmode=${f.inputmode ?? F?.inputmode} list=${listId} enterkeyhint="done" autocomplete="off"
+        : html`<input type=${f.type ?? 'text'} inputmode=${f.inputmode ?? F?.inputmode} enterkeyhint="done" autocomplete="off"
           onKeyDown=${(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} ...${props} />`}
       ${btns.length > 0 && html`<span class="field-btns">${btns.map((b) => html`<button type="button" key=${b.icon} class="field-btn" aria-label=${b.label}
         title=${b.title ?? b.label} onClick=${(e) => { e.preventDefault(); b.onClick(); }}><${Icon} name=${b.icon} size=${20} /></button>`)}</span>`}
@@ -299,13 +330,35 @@ export function Field({ f, value, onInput, error, warn, help, listId, onScan, bu
     ${err ? html`<span class="field-help tone-text-red" role="alert">${err}</span>`
       : warn ? html`<span class="field-help tone-text-orange">${warn}</span>`
       : help ? html`<span class="field-help faint">${help}</span>` : null}
+    ${sugg.length > 0 && html`<span class="sugg" role="listbox" aria-label=${'Voorstellen voor ' + f.label}>
+      ${sugg.map((o) => html`<button type="button" key=${o.value} role="option" class="sugg-chip" onPointerDown=${(e) => e.preventDefault()}
+        onMouseDown=${(e) => e.preventDefault()} onClick=${(e) => {
+          e.preventDefault();
+          clearTimeout(blurT.current);
+          onInput(o.value);
+          setFocus(false);
+          inRef.current?.blur();
+        }}>${o.label ? html`<b class=${f.mono ? 'mono' : ''}>${o.value}</b><span>${o.label}</span>` : o.value}</button>`)}
+    </span>`}
     ${children}
   </label>`;
 }
 
-export function Datalist({ id, options }) {
-  return options.length ? html`<datalist id=${id}>${options.map((o) => html`<option key=${o} value=${o} />`)}</datalist>` : null;
+/**
+ * Voorstellen onder een veld (bestaande waarden), gefilterd op wat je al typte. Wat begint met de getypte tekst eerst,
+ * dan wat ze ergens bevat; de volgorde van [options] blijft verder behouden (meest gebruikt eerst). Hoogstens 8.
+ * Een optie is tekst of { value, label }.
+ */
+function pickSuggestions(options, value) {
+  if (!options?.length) return [];
+  const t = fold(String(value ?? '').trim());
+  const list = options.map((o) => (typeof o === 'string' ? { value: o } : o)).filter((o) => o.value && fold(o.value) !== t);
+  if (!t) return list.slice(0, 5);
+  const starts = list.filter((o) => fold(o.value).startsWith(t));
+  const has = list.filter((o) => !fold(o.value).startsWith(t) && fold(o.value).includes(t));
+  return [...starts, ...has].slice(0, 6);
 }
+const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 /** Camera om een streepjescode of QR-code in een veld te zetten (bv. serienummer of MAC-adres). */
 function ScanDialog({ label, onCode, onDismiss }) {
@@ -371,7 +424,6 @@ export function ClientDialog({ client, onDismiss, onCreated, onDeleted }) {
       }} />`;
   }
 
-  const lists = {};
   return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog" sticky>
     <div class="dialog-body">
       <div class="card-title">${client ? 'Project wijzigen' : 'Nieuw project'}</div>
@@ -380,8 +432,7 @@ export function ClientDialog({ client, onDismiss, onCreated, onDeleted }) {
         <div class="fgrid">
           ${g.fields.map((f) => {
             const opts = f.suggest ? suggestionsFor(data, client?.id, null, f) : [];
-            if (opts.length) lists[f.key] = opts;
-            return html`<${Field} key=${f.key} f=${f} value=${v[f.key]} onInput=${set(f.key)} listId=${opts.length ? 'dl-c-' + f.key : null}
+            return html`<${Field} key=${f.key} f=${f} value=${v[f.key]} onInput=${set(f.key)} options=${opts}
               autoFocus=${f.key === 'name' && !client && !touch()} tried=${tried}
               error=${f.key === 'name' && tried && empty ? 'Geef de klantnaam in.' : ''}
               warn=${f.key === 'name' && twin ? 'Er is al een project met deze naam.' : ''} />`;
@@ -411,7 +462,6 @@ export function ClientDialog({ client, onDismiss, onCreated, onDeleted }) {
         ${client && html`<div class="setting-row"><div><b>Opgeleverd</b><div class="small faint">Verdwijnt uit Lopend</div></div>
           <${Switch} checked=${v.done} onChange=${set('done')} label="Opgeleverd" /></div>`}
       </section>
-      ${Object.entries(lists).map(([k, o]) => html`<${Datalist} key=${k} id=${'dl-c-' + k} options=${o} />`)}
       ${client && html`<${Button} kind="ghost" icon="i_delete" cls="danger-text align-start" onClick=${() => setAskDelete(true)}>Project verwijderen…<//>`}
     </div>
     <${DialogButtons}>
@@ -463,7 +513,7 @@ function nextPrefix(panels) {
   return '';
 }
 
-export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSaved, onCopy }) {
+export function RowDialog({ clientId, kind, row, copy, again, preset, onDismiss, onSaved, onCopy, onAgain }) {
   const data = useData();
   const K = KINDS[kind];
   const fields = fieldsOf(kind);
@@ -476,7 +526,12 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
       if (parsePatch(out.patch)) out.patch = patchKey(out.patch);
     }
     if (kind === 'panel' && !row && !out.prefix) out.prefix = nextPrefix(rowsOf(store.data, clientId, 'panel'));
-    return { ...out, system: src.system ?? '', issue: src.issue ?? '', notOurs: !!src.notOurs, size: String(src.size ?? 24), swPorts: src.swPorts ? String(src.swPorts) : '' };
+    // Switch: de gekoppelde switch (of, bij oude gegevens, die met dezelfde naam).
+    const sw = kind === 'device' ? switchOf(rowsOf(store.data, clientId), { ...out, kind: 'device', id: src.id ?? '', switchId: src.switchId ?? '' }) : null;
+    return {
+      ...out, system: src.system ?? '', issue: src.issue ?? '', notOurs: !!src.notOurs, size: String(src.size ?? 24),
+      swPorts: src.swPorts ? String(src.swPorts) : '', switchId: sw?.id ?? '', ...(sw ? { switch: switchName(sw) } : {}),
+    };
   });
   const set = (k) => (x) => setV((o) => ({ ...o, [k]: x }));
   const [tried, setTried] = useState(false);
@@ -484,6 +539,8 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
   const [askShrink, setAskShrink] = useState(false);
   const [picking, setPicking] = useState(null); // true, of id van de patchlat om mee te beginnen
   const [newLat, setNewLat] = useState(null); // { prefix, n } voor een nieuwe patchlat vanuit een toestel
+  const [swPick, setSwPick] = useState(null); // 'switch' (switch kiezen) of 'port' (poort kiezen)
+  const [newSwitch, setNewSwitch] = useState(null); // preset voor een nieuwe switch vanuit een toestel
   const body = useRef(null);
 
   const client = data.clients.find((c) => c.id === clientId);
@@ -515,9 +572,30 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
     if (vlan) helps.ip = rowName(vlan);
     else if (ranged.length) warns.ip = "Valt in geen enkel VLAN.";
   }
+  // Switch en poort: de switch staat bij de toestellen (switchId) of enkel als naam (oude gegevens).
+  const swRow = kind === 'device' && v.switchId ? rows.find((x) => x.id === v.switchId && x.kind === 'device') ?? null : null;
+  const swText = swRow ? '' : String(v.switch ?? '').trim();
+  const others = rows.filter((x) => x.id !== row?.id);
+  const swCount = swRow ? switchCount(swRow) : 0; // 0 = aantal poorten niet gekend
+  const swUsed = swRow ? switchLinks(others).get(swRow.id) ?? new Map() : new Map();
   if (kind === 'device') {
-    const other = sameSwitchPort(rows, v, row?.id);
-    if (other) warns.port = `Zelfde switch en poort als ${rowName(other)}.`;
+    const n = portNum(v.port);
+    const changed = !row || portNum(row.port) !== n || (row.switchId || '') !== v.switchId || uniqKey(row.switch) !== uniqKey(v.switch);
+    if (String(v.port).trim() && !swRow && !swText) errors.port = 'Kies eerst een switch.';
+    else if (n && swRow && swCount && n > swCount) errors.port = `${switchName(swRow)} heeft ${swCount} poorten.`;
+    else if (n && !fmtError({ fmt: 'port' }, v.port)) {
+      const other = sameSwitchPort(rows, { ...v, kind: 'device', id: row?.id ?? '' }, row?.id);
+      if (other && changed) errors.port = `Poort ${n} is al in gebruik door ${rowName(other)}.`;
+      else if (other) warns.port = `Ook in gebruik door ${rowName(other)}.`;
+    }
+  }
+  // Een switch met toestellen erop: niet minder poorten dan de hoogste poort in gebruik.
+  const myLinks = kind === 'device' && row ? switchLinks(rows).get(row.id) ?? new Map() : new Map();
+  const myMax = Math.max(0, ...myLinks.keys());
+  if (kind === 'device' && isSwitch(v) && v.swPorts) {
+    const sp = parseInt(v.swPorts, 10) || 0;
+    if (sp < 1 || sp > MAX_SWITCH_PORTS) errors.swPorts = `Tussen 1 en ${MAX_SWITCH_PORTS} poorten.`;
+    else if (sp < myMax) errors.swPorts = `Poort ${myMax} is in gebruik door ${rowName(myLinks.get(myMax))}.`;
   }
   if (kind === 'panel' && !v.prefix && tried) errors.prefix = 'Geef een prefix (1 tot 3 letters).';
   const size = Math.min(MAX_PORTS, Math.max(1, parseInt(v.size, 10) || 0));
@@ -529,8 +607,13 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
   const fieldsOut = () => {
     const out = Object.fromEntries(fields.map((f) => [f.key, String(v[f.key]).trim()]));
     if (kind === 'device') {
-      Object.assign(out, { mac: tidyMac(out.mac), system: v.system, issue: v.issue, notOurs: v.notOurs, swPorts: isSwitch(v) ? Math.min(96, parseInt(v.swPorts, 10) || 0) : 0 });
+      Object.assign(out, { mac: tidyMac(out.mac), system: v.system, issue: v.issue, notOurs: v.notOurs, swPorts: isSwitch(v) ? Math.min(MAX_SWITCH_PORTS, parseInt(v.swPorts, 10) || 0) : 0 });
       if (parsePatch(out.patch)) out.patch = patchKey(out.patch);
+      // Switch: naam en locatie volgen de gekoppelde switch; zonder switch ook geen poort.
+      out.switchId = swRow ? swRow.id : '';
+      if (swRow) { out.switch = switchName(swRow); out.switchLoc = switchLocOf(rows, swRow); }
+      if (!swRow && !out.switch) { out.port = ''; out.switchLoc = ''; }
+      if (out.port) out.port = String(portNum(out.port));
     }
     if (kind === 'freq') out.freq = tidyFreq(out.freq);
     if (kind === 'panel') { out.prefix = tidyPrefix(out.prefix); out.size = size; if (row) out.ports = row.ports; }
@@ -543,7 +626,7 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
   const linkedAt = (i) => links.get(portLabel(row, i));
   const lostDevices = row && kind === 'panel' ? Array.from({ length: row.size }, (_, i) => i).filter((i) => i >= size && linkedAt(i)).map(linkedAt) : [];
 
-  const save = async (shrinkOk = false) => {
+  const save = async (shrinkOk = false, more = false) => {
     if (empty || badSize || badFmt || Object.keys(errors).length) {
       setTried(true);
       setTimeout(() => body.current?.querySelector('[aria-invalid="true"], .tone-text-red')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30);
@@ -563,13 +646,23 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
           else if (out.prefix !== row.prefix) moves.push([dev.id, { patch: out.prefix + (i + 1) }]);
         }
       }
+      // Een switch: de toestellen erop volgen een nieuwe naam of locatie.
+      if (kind === 'device' && myLinks.size) {
+        const me = { ...row, ...out };
+        const name = switchName(me);
+        const loc = switchLocOf(rows.map((x) => (x.id === row.id ? me : x)), me);
+        for (const d of rows) {
+          if (d.kind !== 'device' || d.id === row.id || switchOf(rows, d)?.id !== row.id) continue;
+          if (d.switch !== name || d.switchLoc !== loc || d.switchId !== row.id) moves.push([d.id, { switch: name, switchLoc: loc, switchId: row.id }]);
+        }
+      }
       await store.editRows([[row.id, out], ...moves]);
       onDismiss();
       onSaved?.(store.data.clientRows.find((x) => x.id === row.id), false);
     } else {
       const x = await store.addRow(clientId, kind, out);
       onDismiss();
-      onSaved?.(x, true);
+      if (more && onAgain) { toast(K.label + ' bewaard'); onAgain(x); } else onSaved?.(x, true);
     }
   };
 
@@ -587,10 +680,9 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
     toast(K.label + ' verwijderd', { label: 'Ongedaan maken', onClick: () => store.restoreRows([row.id]) });
   };
 
-  const lists = {};
   const fieldEl = (f) => {
-    const opts = f.suggest ? suggestionsFor(data, clientId, kind, f) : [];
-    if (opts.length) lists[f.key] = opts;
+    if (f.link) return null; // switch, poort en switchlocatie: eigen blok (switchBlock)
+    const opts = f.suggest ? suggestionsFor(data, clientId, kind, f, v) : [];
     const isPatch = kind === 'device' && f.key === 'patch';
     const val = String(v[f.key] ?? '').trim();
     // Knoppen rechts in het veld: webpagina openen (IP), kopiëren (als er iets in staat), scannen, patchpunt kiezen.
@@ -600,7 +692,7 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
       f.scan && { icon: 'i_scan', label: f.label + ' scannen', title: 'Scannen', onClick: () => setScanFor(f) },
       isPatch && { icon: 'grid_view', label: 'Patchpunt kiezen', onClick: () => setPicking(true) },
     ].filter(Boolean);
-    return html`<${Field} key=${f.key} f=${f} value=${v[f.key]} onInput=${set(f.key)} listId=${opts.length ? 'dl-r-' + f.key : null}
+    return html`<${Field} key=${f.key} f=${f} value=${v[f.key]} onInput=${set(f.key)} options=${opts}
       error=${errors[f.key]} warn=${warns[f.key]} help=${helps[f.key]} tried=${tried} buttons=${buttons}>
       ${isPatch && patch?.need === 'lat' && panels.length > 0 && html`<span class="chip-wrap lat-chips">
         ${panels.map((x) => {
@@ -618,31 +710,68 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
   };
   const systems = [...new Set([...systemsFor(client?.market), ...(v.system ? [v.system] : [])])];
 
+  // Switch en poort: kaart met de gekozen switch (tik = andere kiezen), daaronder de poort. Zonder switch enkel een knop.
+  const setSwitch = (sw) => setV((o) => ({ ...o, switchId: sw?.id ?? '', switch: sw ? switchName(sw) : '', switchLoc: sw ? switchLocOf(rows, sw) : '',
+    // Poort houden bij dezelfde switch, of als een oude switchnaam nu een echte switch wordt.
+    port: sw && (o.switchId === sw.id || (!o.switchId && String(o.switch ?? '').trim())) ? o.port : '' }));
+  const switchBlock = () => {
+    const portF = fields.find((f) => f.key === 'port');
+    const free = swCount ? swCount - [...swUsed.keys()].filter((n) => n <= swCount).length : 0;
+    return html`<div class="field wide">
+      <span class="field-label">Switch</span>
+      ${swRow ? html`<div class="pick-card">
+          <button type="button" class="pick-main" onClick=${() => setSwPick('switch')}>
+            <span class="dev-ic"><${Icon} name=${deviceIcon(swRow)} size=${18} /></span>
+            <span class="pick-t"><b class="ellipsis">${switchName(swRow)}</b>
+              ${switchLocOf(rows, swRow) && html`<span class="small faint ellipsis">${switchLocOf(rows, swRow)}</span>`}
+              ${swCount > 0 && html`<span class="small faint">${free} van ${swCount} poorten vrij</span>`}</span>
+            <span class="link-btn">Wijzigen</span>
+          </button>
+          <${IconButton} icon="i_close" label="Switch loskoppelen" onClick=${() => setSwitch(null)} />
+        </div>`
+      : swText ? html`<div class="pick-card">
+          <div class="pick-main static"><span class="dev-ic"><${Icon} name="rk_switch" size=${18} /></span>
+            <span class="pick-t"><b class="ellipsis">${swText}</b><span class="small tone-text-orange">Staat niet bij de toestellen</span></span></div>
+          <${IconButton} icon="i_close" label="Switch loskoppelen" onClick=${() => setSwitch(null)} />
+        </div>
+        <div class="btn-row wrap">
+          <${Button} icon="i_add" cls="small-btn" onClick=${() => setNewSwitch({ zone: swText })}>Toevoegen als switch<//>
+          <${Button} kind="ghost" cls="small-btn" onClick=${() => setSwPick('switch')}>Andere kiezen<//>
+        </div>`
+      : html`<button type="button" class="pick-choose" onClick=${() => setSwPick('switch')}>
+          <${Icon} name="rk_switch" size=${22} /><span>Kies een switch</span><${Icon} name="i_chev_right" size=${18} />
+        </button>`}
+    </div>
+    ${(swRow || swText) && html`<div class="fgrid"><${Field} f=${portF} value=${v.port} onInput=${set('port')} error=${errors.port} warn=${warns.port} tried=${tried}
+      help=${swRow && portNum(v.port) && !errors.port && !warns.port ? 'Vrij' : ''}
+      buttons=${swRow ? [{ icon: 'grid_view', label: 'Poort kiezen', onClick: () => setSwPick('port') }] : []} /></div>`}`;
+  };
+
   return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog" sticky>
     <div class="dialog-body" ref=${body}>
-      <div class="card-title">${row ? K.label + ' wijzigen' : copy ? 'Nieuw (kopie)' : K.label + ' toevoegen'}</div>
+      <div class="card-title">${row ? K.label + ' wijzigen' : copy && !again ? 'Nieuw (kopie)' : K.label + ' toevoegen'}</div>
       ${K.groups.map((g) => html`<section key=${g.title} class="fgroup">
         ${K.groups.length > 1 && html`<div class="fgroup-title">${g.title}</div>`}
         <div class="fgrid">${g.fields.map(fieldEl)}</div>
-        ${kind === 'device' && g.title === 'Hardware' && html`
+        ${kind === 'device' && g.title === 'Toestel' && html`
           <div class="field">
             <span class="field-label">Systeem</span>
-            <div class="chip-wrap" role="group" aria-label="Systeem">
+            <div class="chip-wrap tight" role="group" aria-label="Systeem">
               ${systems.map((s) => html`<${FilterChip} key=${s} selected=${v.system === s} onClick=${() => set('system')(v.system === s ? '' : s)}>${s}<//>`)}
             </div>
-          </div>
-          ${isSwitch(v) && html`<div class="field">
+          </div>`}
+        ${kind === 'device' && g.title === 'Hardware' && isSwitch(v) && html`<div class="field">
             <span class="field-label">Aantal poorten</span>
             <div class="chip-wrap" role="group" aria-label="Aantal poorten">
               ${PORT_SIZES.map((n) => html`<${FilterChip} key=${n} selected=${String(n) === v.swPorts} onClick=${() => set('swPorts')(String(n) === v.swPorts ? '' : String(n))}>${n}<//>`)}
-              <input class="size-in mono-in" type="text" inputmode="numeric" aria-label="Ander aantal poorten" placeholder="Ander"
-                value=${PORT_SIZES.includes(+v.swPorts) ? '' : v.swPorts}
+              <input class=${'size-in mono-in' + (errors.swPorts ? ' err' : '')} type="text" inputmode="numeric" aria-label="Ander aantal poorten" placeholder="Ander"
+                aria-invalid=${errors.swPorts ? 'true' : null} value=${PORT_SIZES.includes(+v.swPorts) ? '' : v.swPorts}
                 onInput=${(e) => set('swPorts')(e.currentTarget.value.replace(/\D/g, '').slice(0, 2))} />
             </div>
-            ${!v.swPorts && guessPorts(v) && html`<span class="field-help faint">Uit het model: ${guessPorts(v)} poorten</span>`}
+            ${errors.swPorts ? html`<span class="field-help tone-text-red" role="alert">${errors.swPorts}</span>`
+              : !v.swPorts && guessPorts(v) ? html`<span class="field-help faint">Uit het model: ${guessPorts(v)} poorten</span>` : null}
           </div>`}
-          <div class="setting-row"><div><b>Niet door ons geleverd</b></div>
-            <${Switch} checked=${v.notOurs} onChange=${set('notOurs')} label="Niet door ons geleverd" /></div>`}
+        ${kind === 'device' && g.title === 'Aansluiting' && switchBlock()}
         ${kind === 'device' && g.title === 'Opvolging' && html`
           <div class="field">
             <span class="field-label">Issue</span>
@@ -650,7 +779,9 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
               <${FilterChip} selected=${!v.issue} onClick=${() => set('issue')('')}>Geen<//>
               ${ISSUES.map((i) => html`<${FilterChip} key=${i.key} selected=${v.issue === i.key} onClick=${() => set('issue')(i.key)}>${i.label}<//>`)}
             </div>
-          </div>`}
+          </div>
+          <div class="setting-row"><div><b>Niet door ons geleverd</b></div>
+            <${Switch} checked=${v.notOurs} onChange=${set('notOurs')} label="Niet door ons geleverd" /></div>`}
       </section>`)}
       ${kind === 'panel' && html`<div class="field">
         <span class="field-label">Aantal poorten</span>
@@ -663,7 +794,7 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
           : v.prefix ? html`<span class="field-help faint mono">${v.prefix}1 – ${v.prefix}${size}</span>` : null}
       </div>`}
       ${tried && empty && kind !== 'panel' && html`<span class="field-help tone-text-red" role="alert">Vul minstens één veld in.</span>`}
-      ${Object.entries(lists).map(([k, o]) => html`<${Datalist} key=${k} id=${'dl-r-' + k} options=${o} />`)}
+      ${!row && onAgain && html`<${Button} kind="ghost" icon="i_add" cls="align-start" onClick=${() => save(false, true)}>Bewaren en nog een<//>`}
       ${row && html`<div class="btn-row wrap dialog-extra">
         ${kind !== 'panel' && onCopy && html`<${Button} kind="ghost" icon="i_copy" onClick=${() => { onDismiss(); onCopy(copyOf({ ...row, ...fieldsOut() })); }}>Kopiëren<//>`}
         <${Button} kind="ghost" icon="i_delete" cls="danger-text" onClick=${remove}>Verwijderen<//>
@@ -682,6 +813,14 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
     ${picking && html`<${PatchPicker} panels=${panels} rows=${rows} value=${v.patch} self=${row?.id} start=${picking}
       onPick=${(label) => { set('patch')(label); setPicking(null); }} onDismiss=${() => setPicking(null)}
       onNew=${() => { setPicking(null); setNewLat({ prefix: nextPrefix(panels) }); }} />`}
+    ${swPick === 'switch' && html`<${SwitchPicker} rows=${rows} self=${row?.id} value=${v.switchId} near=${v.room}
+      onPick=${(sw) => { setSwitch(sw); setSwPick(sw ? 'port' : null); }} onDismiss=${() => setSwPick(null)}
+      onNew=${() => { setSwPick(null); setNewSwitch({}); }} />`}
+    ${swPick === 'port' && swRow && html`<${SwitchPortPicker} sw=${swRow} count=${swCount} used=${swUsed} value=${portNum(v.port)}
+      onPick=${(n) => { set('port')(String(n)); setSwPick(null); }} onDismiss=${() => setSwPick(null)} />`}
+    ${newSwitch && html`<${RowDialog} clientId=${clientId} kind="device" preset=${{ system: 'Switch', floor: v.floor, room: v.room, ...newSwitch }}
+      onDismiss=${() => setNewSwitch(null)}
+      onSaved=${(x) => { if (!x) return; setSwitch(x); toast('Switch bewaard'); if (!portNum(v.port)) setTimeout(() => setSwPick('port'), 0); }} />`}
     ${newLat && html`<${RowDialog} clientId=${clientId} kind="panel" preset=${{ prefix: newLat.prefix }} onDismiss=${() => setNewLat(null)}
       onSaved=${(x) => {
         if (!x) return;
@@ -689,6 +828,57 @@ export function RowDialog({ clientId, kind, row, copy, preset, onDismiss, onSave
         else setPicking(x.id);
         toast('Patchlat bewaard');
       }} />`}
+  <//>`;
+}
+
+/** Switch kiezen voor een toestel: de switches van het project (die in dezelfde ruimte eerst), of een nieuwe maken. */
+function SwitchPicker({ rows, self, value, near, onPick, onNew, onDismiss }) {
+  const links = switchLinks(rows);
+  const nearKey = uniqKey(near);
+  const list = rows.filter((r) => r.kind === 'device' && r.id !== self && (isSwitch(r) || r.id === value))
+    .sort((a, b) => (b.id === value) - (a.id === value) || (!!nearKey && uniqKey(b.room) === nearKey) - (!!nearKey && uniqKey(a.room) === nearKey)
+      || collator.compare(switchName(a), switchName(b)));
+  return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog rk-pickdlg" sticky>
+    <div class="dialog-body">
+      <div class="rk-pick-top"><div class="card-title">Kies een switch</div></div>
+      <div class="rk-pick-list" role="radiogroup" aria-label="Switch">
+        ${list.length === 0 ? html`<div class="small faint rk-none">Nog geen switches in dit project.</div>`
+          : list.map((r) => {
+            const n = switchCount(r);
+            const used = links.get(r.id)?.size ?? 0;
+            return html`<button type="button" key=${r.id} role="radio" aria-checked=${r.id === value} class=${'rk-opt' + (r.id === value ? ' on' : '')}
+              onClick=${() => { onPick(r); }}>
+              <span class="dev-ic"><${Icon} name=${deviceIcon(r)} size=${18} /></span>
+              <span class="rk-li-t"><b class="ellipsis">${switchName(r)}</b>
+                <span class="small faint ellipsis">${join(switchLocOf(rows, r), n ? `${n - used} van ${n} vrij` : used ? `${used} in gebruik` : '')}</span></span>
+              <span class="rk-check">${r.id === value && html`<${Icon} name="i_check" size=${16} />`}</span>
+            </button>`;
+          })}
+      </div>
+      <${Button} icon="i_add" cls="align-start" onClick=${onNew}>Nieuwe switch<//>
+    </div>
+    <${DialogButtons}><${Button} onClick=${onDismiss}>Annuleren<//><//>
+  <//>`;
+}
+
+/** Poort van een switch kiezen: bezette poorten staan grijs met het toestel erop. */
+function SwitchPortPicker({ sw, count, used, value, onPick, onDismiss }) {
+  // Aantal poorten niet gekend: tot de hoogste poort in gebruik, minstens 24.
+  const n = count || Math.min(MAX_SWITCH_PORTS, Math.max(24, ...used.keys(), value || 0));
+  return html`<${Dialog} onDismiss=${onDismiss} cls="patch-dialog">
+    <div class="dialog-body">
+      <div class="card-title">Poort op ${switchName(sw)}</div>
+      ${!count && html`<div class="small faint">Aantal poorten nog niet ingevuld bij deze switch.</div>`}
+      <div class="port-grid" role="list">${Array.from({ length: n }, (_, i) => {
+        const p = i + 1;
+        const dev = used.get(p);
+        return html`<button type="button" key=${p} role="listitem" class=${'pg' + (dev ? ' used' : '') + (value === p ? ' on' : '')} disabled=${!!dev}
+          title=${dev ? 'In gebruik: ' + rowName(dev) : ''} aria-label=${'Poort ' + p + (dev ? ', in gebruik' : '')} onClick=${() => onPick(p)}>
+          <b>${p}</b><span class="pg-sub">${dev ? dev.zone || rowName(dev) : ''}</span>
+        </button>`;
+      })}</div>
+    </div>
+    <${DialogButtons}><${Button} onClick=${onDismiss}>Annuleren<//><//>
   <//>`;
 }
 
@@ -803,7 +993,7 @@ function PortDialog({ clientId, panelId, index, onDismiss, onDevice }) {
         ${dev && html`<${ViewRow} label=${linked ? 'Ander toestel' : 'Toestel (niet in de inventaris)'} value=${dev} />`}
       </div>`}
       ${edit && html`<${Field} f=${{ key: 'pdesc', label: 'Omschrijving', hint: 'bv. Vergaderzaal 1 · wand links', wide: true }} value=${desc} onInput=${setDesc}
-        listId=${descOpts.length ? 'dl-pdesc' : null} autoFocus=${!touch()} />`}
+        options=${descOpts} autoFocus=${!touch()} />`}
       ${!edit ? null : p.prefix ? html`<label class="field wide">
         <span class="field-label">Toestel uit de inventaris</span>
         <select class="field-select" value=${link} onChange=${(e) => setLink(e.currentTarget.value)}>
@@ -813,9 +1003,7 @@ function PortDialog({ clientId, panelId, index, onDismiss, onDevice }) {
         ${linked && linked.patch && patchKey(linked.patch) !== label && html`<span class="field-help tone-text-orange">Verhuist van ${linked.patch} naar ${label}.</span>`}
       </label>` : html`<div class="small tone-text-orange">Geef deze patchlat een prefix om toestellen te koppelen.</div>`}
       ${edit && (!link || dev) && html`<${Field} f=${{ key: 'pdev', label: link ? 'Ander toestel' : 'Toestel (niet in de inventaris)', wide: true }} value=${dev}
-        onInput=${setDev} listId=${devOpts.length ? 'dl-pdev' : null} />`}
-      <${Datalist} id="dl-pdesc" options=${descOpts} />
-      <${Datalist} id="dl-pdev" options=${devOpts} />
+        onInput=${setDev} options=${devOpts} />`}
       ${edit && (desc || dev || link) && html`<${Button} kind="ghost" icon="i_close" cls="align-start" onClick=${() => { setDesc(''); setDev(''); setLink(''); }}>Leegmaken<//>`}
     </div>
     ${edit ? html`<${DialogButtons}>
@@ -1326,7 +1514,7 @@ function LoginDialog({ clientId, row, onDismiss, onSaved }) {
     <div class="dialog-body">
       <div class="card-title">${row ? 'Login wijzigen' : 'Login toevoegen'}</div>
       <div class="fgrid">
-        <${Field} f=${F('name', 'Toestel of dienst', { hint: 'bv. Crestron processor', wide: true })} value=${v.name} onInput=${set('name')} listId=${devNames.length ? 'dl-login' : null} />
+        <${Field} f=${F('name', 'Toestel of dienst', { hint: 'bv. Crestron processor', wide: true })} value=${v.name} onInput=${set('name')} options=${devNames} />
         <${Field} f=${F('url', 'Adres', { hint: 'bv. 192.168.1.20', mono: true, wide: true })} value=${v.url} onInput=${set('url')}
           buttons=${v.url.trim() ? [{ icon: 'i_open', label: 'Openen', onClick: () => window.open(urlOf(v.url), '_blank', 'noopener') }] : []} />
         <${Field} f=${F('user', 'Gebruiker', { mono: true, wide: true })} value=${v.user} onInput=${set('user')}
@@ -1346,7 +1534,6 @@ function LoginDialog({ clientId, row, onDismiss, onSaved }) {
       </div>
       <div class="small faint lock-note"><${Icon} name="lock" size=${14} />Gebruiker, wachtwoord en opmerking worden versleuteld bewaard.</div>
       ${tried && empty && html`<span class="field-help tone-text-red" role="alert">Vul minstens één veld in.</span>`}
-      <${Datalist} id="dl-login" options=${devNames} />
       ${row && html`<div class="btn-row wrap dialog-extra"><${Button} kind="ghost" icon="i_delete" cls="danger-text" onClick=${remove}>Verwijderen<//></div>`}
     </div>
     <${DialogButtons}>
@@ -1386,7 +1573,7 @@ function SecretRow({ label, value }) {
  * Overzicht van een toestel, VLAN, frequentie of login. Niets is hier te wijzigen (zo pas je niets per ongeluk aan);
  * daarvoor dient de knop Wijzigen.
  */
-function RowView({ clientId, id, onEdit, onDismiss, onRack }) {
+function RowView({ clientId, id, onEdit, onDismiss, onRack, onOpen }) {
   const data = useData();
   const on = useVault();
   const r = data.clientRows.find((x) => x.id === id && !x.deletedAt);
@@ -1428,6 +1615,7 @@ function RowView({ clientId, id, onEdit, onDismiss, onRack }) {
 
   // Waarde van een veld met de knoppen en opmerkingen die erbij horen.
   const fieldRow = (f) => {
+    if (f.link) return null; // switch en poort: zie hieronder
     const v = String(r[f.key] ?? '').trim();
     if (!v) return null;
     const actions = [];
@@ -1448,16 +1636,28 @@ function RowView({ clientId, id, onEdit, onDismiss, onRack }) {
       const lat = p && rows.find((x) => x.kind === 'panel' && x.prefix === p.prefix);
       if (lat) note = join('Patchlat ' + lat.prefix, lat.name, lat.location, lat.ports[p.n - 1]?.desc);
     }
-    if (f.key === 'port' && r.kind === 'device' && dups.swport?.has(r.id)) note = { text: `Zelfde switch en poort als ${rowName(sameSwitchPort(rows, r, r.id))}.`, tone: 'orange' };
     return html`<${ViewRow} key=${f.key} label=${f.label} value=${v} mono=${f.mono} tone=${tone} note=${note} actions=${actions} />`;
   };
 
+  // Switch waarop dit toestel zit (tik = die switch bekijken), en bij een switch: wat er op elke poort zit.
+  const sw = r.kind === 'device' ? switchOf(rows, r) : null;
+  const swDup = r.kind === 'device' && dups.swport?.has(r.id) ? sameSwitchPort(rows, r, r.id) : null;
+  const onMe = r.kind === 'device' ? switchLinks(rows).get(r.id) : null;
   const sections = K.groups.map((g) => {
     const items = g.fields.map(fieldRow).filter(Boolean);
-    if (r.kind === 'device' && g.title === 'Hardware' && r.system) items.splice(2, 0, html`<${ViewRow} key="system" label="Systeem" value=${r.system} />`);
-    if (r.kind === 'device' && g.title === 'Hardware' && r.swPorts) items.splice(3, 0, html`<${ViewRow} key="swports" label="Poorten" value=${r.swPorts + ' poorten'} />`);
+    if (r.kind === 'device' && g.title === 'Toestel' && r.system) items.push(html`<${ViewRow} key="system" label="Systeem" value=${r.system} />`);
+    if (r.kind === 'device' && g.title === 'Hardware' && isSwitch(r) && switchCount(r)) items.push(html`<${ViewRow} key="swports" label="Poorten" value=${switchCount(r) + ' poorten'} />`);
+    if (r.kind === 'device' && g.title === 'Aansluiting' && (sw || r.switch.trim())) {
+      items.push(html`<${ViewRow} key="switch" label="Switch" value=${join(sw ? switchName(sw) : r.switch, r.port && 'poort ' + r.port)}
+        note=${swDup ? { text: `Zelfde poort als ${rowName(swDup)}.`, tone: 'orange' } : sw ? switchLocOf(rows, sw) : r.switchLoc}
+        actions=${[sw && onOpen && { icon: 'i_chev_right', label: 'Switch bekijken', onClick: () => onOpen(sw.id) }]} />`);
+    }
     return { title: g.title, items };
   });
+  if (onMe?.size) {
+    sections.push({ title: 'Op deze switch', items: [...onMe].sort((a, b) => a[0] - b[0]).map(([n, d]) => html`<${ViewRow} key=${'p' + n} label=${'Poort ' + n}
+      value=${d.zone || rowName(d)} actions=${[onOpen && { icon: 'i_chev_right', label: rowName(d) + ' bekijken', onClick: () => onOpen(d.id) }]} />`) });
+  }
   if (r.kind === 'login') {
     sections.push({ title: 'Toegang', items: secret === null ? [html`<div key="x" class="small faint">Even geduld…</div>`] : [
       secret.user && html`<${ViewRow} key="user" label="Gebruiker" value=${secret.user} mono actions=${[copyAct(secret.user, 'Gebruiker')]} />`,
@@ -1673,7 +1873,7 @@ export function ClientScreen({ id }) {
         ${TABS.map((t) => {
           const n = t.key === 'overview' ? 0 : count(t.key);
           return html`<button type="button" key=${t.key} role="tab" aria-selected=${tab === t.key} class=${tab === t.key ? 'on' : ''}
-            onClick=${() => setTab(t.key)}>
+            aria-label=${t.label} title=${t.label} onClick=${() => setTab(t.key)}>
             <span class="ctab-icon"><${Icon} name=${t.icon} size=${20} />${n > 0 && html`<b class="ctab-n">${n}</b>`}</span>
             <span class="ctab-l">${t.label}</span>
           </button>`;
@@ -1699,11 +1899,12 @@ export function ClientScreen({ id }) {
     <${RackDialogs} ui=${rackUi} setUi=${setRackUi} client=${c} setSel=${setRackSel} onDevice=${(r) => setViewing(r.id)}
       onPort=${(panelId, index) => setPort({ panelId, index })} onPanel=${(p) => { setRackUi(null); showPanel(p); }} />
     ${editing && html`<${ClientDialog} client=${c} onDismiss=${() => setEditing(false)} onDeleted=${() => home('/projecten')} />`}
-    ${viewing && html`<${RowView} key=${viewing} clientId=${id} id=${viewing} onDismiss=${() => setViewing(null)} onRack=${showInRack}
+    ${viewing && html`<${RowView} key=${viewing} clientId=${id} id=${viewing} onDismiss=${() => setViewing(null)} onRack=${showInRack} onOpen=${setViewing}
       onEdit=${(r) => { setViewing(null); setOpen({ kind: r.kind, row: r, fromView: true }); }} />`}
     ${open?.kind === 'login' && html`<${LoginDialog} key=${open.row?.id ?? 'new'} clientId=${id} row=${open.row} onDismiss=${closeEdit} onSaved=${onSaved} />`}
-    ${open && open.kind !== 'login' && html`<${RowDialog} key=${(open.row?.id ?? 'new') + (open.copy ? 'c' : '')} clientId=${id} kind=${open.kind} row=${open.row}
-      copy=${open.copy} onDismiss=${closeEdit} onSaved=${onSaved}
+    ${open && open.kind !== 'login' && html`<${RowDialog} key=${(open.row?.id ?? 'new') + (open.copy ? 'c' : '') + (open.n ?? '')} clientId=${id} kind=${open.kind} row=${open.row}
+      copy=${open.copy} again=${open.again} onDismiss=${closeEdit} onSaved=${onSaved}
+      onAgain=${open.kind === 'device' || open.kind === 'freq' ? (x) => setTimeout(() => setOpen({ kind: x.kind, copy: copyOf(x), again: true, n: Date.now() }), 0) : null}
       onCopy=${(copy) => setTimeout(() => { setViewing(null); setOpen({ kind: open.kind, copy }); }, 0)} />`}
     ${port && html`<${PortDialog} key=${port.panelId + port.index} clientId=${id} panelId=${port.panelId} index=${port.index} onDismiss=${() => setPort(null)} onDevice=${showDevice} />`}
     ${sharing && html`<${ShareDialog} make=${async () => clientXlsx(c)} icon="i_table" title="Excel klaar"
