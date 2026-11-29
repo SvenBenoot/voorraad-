@@ -66,9 +66,11 @@ const RULES = [
   ['nas', /\bnas\b|synology|qnap|diskstation|rackstation|recorder|opslag/],
   ['player', /brightsign|player|speler|streamer|apple ?tv|bluesound|sonos|chromecast|signage|set-?top|\bxt\d{3,4}|\bhd\d{3,4}|codec|rally|\bpoly\b|room ?kit|webex|teams ?room|videoconf/],
   ['tuner', /tuner|\bcd\b|\bdab\b|radio|blu-?ray|\bdvd\b|denon|tascam|marantz|cassette/],
-  ['switch', /switch|catalyst|\bc9[2-5]00|\bsg\d{3}|\bcbs\d{3}|\bm4[2-3]50|\bgs\d{3}|\busw|aruba|procurve|netgear|\bpoe\b|\bcisco\b/],
+  ['switch', /switch|catalyst|\bc9[2-5]00|\bsg\d{3}|\bcbs\d{3}|\bm4[2-3]50|\bgs\d{3}|\busw|aruba|procurve|netgear|\bpoe\b|\bcisco\b|ubiquiti|unifi|\bus-\d|tp-?link|zyxel|d-?link|\bdgs-?\d|luminex|gigacore|juniper|\bex\d{4}|extreme ?networks|ruckus|\bicx\d|allied ?telesis|\bcrs\d{3}|meraki ms|edgecore/],
 ];
-const BY_SYSTEM = [[/^switch/, 'switch'], [/netwerk|network/, 'firewall'], [/aansturing|bediening/, 'control'], [/signage|monitor|video/, 'player'], [/audio/, 'dsp']];
+// Systeem van het toestel als niets anders past (alle systemen uit SYSTEMS in clients.js).
+const BY_SYSTEM = [[/^switch/, 'switch'], [/netwerk|network/, 'firewall'], [/aansturing|bediening/, 'control'], [/media over ip/, 'avoip'],
+  [/presentati/, 'matrix'], [/signage|monitor|video|tv/, 'player'], [/versterker|multiroom|cinema/, 'amp'], [/audio/, 'dsp']];
 
 /** Tekening die de app kiest voor een element. [row] = het toestel (voor een toestel). */
 export function autoLook(el, row) {
@@ -78,6 +80,8 @@ export function autoLook(el, row) {
   if (el.type === 'blank') return /vent|perfor|lucht|gaatjes/.test(lab) ? 'blank_vent' : 'blank_solid';
   if (el.type === 'cable') return /goot|vinger|finger|duct/.test(lab) ? 'cable_duct' : /ring|beugel|lus|haak/.test(lab) ? 'cable_rings' : 'cable_brush';
   if (el.type === 'power') return /\bc13\b|\biec\b|\bc19\b/.test(lab) ? 'pdu_c13' : /furman|sequencer|conditioner|verdeler/.test(lab) ? 'conditioner' : 'pdu_schuko';
+  // Een toestel met systeem Switch of met een aantal poorten is altijd een switch, wat de naam ook zegt.
+  if (el.type === 'device' && row && (/^switch/i.test(row.system ?? '') || +row.swPorts > 0)) return 'switch';
   const text = (el.type === 'device' ? [row?.brand, row?.model, row?.zone, row?.system] : [el.label]).filter(Boolean).join(' ').toLowerCase();
   for (const [k, re] of RULES) if (re.test(text)) return k;
   for (const [re, k] of BY_SYSTEM) if (re.test((row?.system ?? '').toLowerCase())) return k;
