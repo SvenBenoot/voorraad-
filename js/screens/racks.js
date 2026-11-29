@@ -993,12 +993,14 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
   const moveTo = (u) => { const nu = Math.max(1, Math.min(rack.height - cand.h + 1, u)); aim.current = nu + cand.h - 1; setV({ ...v, u: nu }); };
   const setH = (h) => { setHText(null); hTouched.current = true; adjust({ ...v, h }); };
   // Toestel of patchlat gekozen: hoogte volgt de patchlat, of de soort toestel (versterker 2U…) als je ze nog niet koos.
-  const pickRef = (id) => {
-    const row = byId.get(id);
+  const pickRef = (id, fresh) => {
+    const row = fresh ?? byId.get(id); // [fresh]: net gemaakt toestel, staat nog niet in byId
     if (v.type === 'panel') { adjust({ ...v, ref: id, h: el ? v.h : panelH(row) }); return; }
-    const lh = LOOK_H[lookOf({ ...v, ref: id }, row)] ?? 1;
-    if (!hTouched.current && lh !== v.h) adjust({ ...v, ref: id, h: lh });
-    else setV({ ...v, ref: id });
+    // Ander toestel: uiterlijk weer automatisch (een eigen keuze hoorde bij het vorige toestel).
+    const look = id === v.ref ? v.look : '';
+    const lh = LOOK_H[lookOf({ ...v, ref: id, look }, row)] ?? 1;
+    if (!hTouched.current && lh !== v.h) adjust({ ...v, ref: id, look, h: lh });
+    else setV({ ...v, ref: id, look });
   };
   const step = (d) => moveTo(v.u + d);
 
@@ -1127,11 +1129,11 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
       onSaved=${(x) => {
         if (!x) return;
         if (v.type === 'shelf') setV((o) => ({ ...o, refs: [...o.refs, x.id] }));
-        else pickRef(x.id);
+        else pickRef(x.id, x);
         toast((x.kind === 'panel' ? 'Patchlat' : 'Toestel') + ' bewaard');
       }} />`}
     ${sub === 'pick' && html`<${PickDialog} kind=${v.type} rows=${rows} placed=${placed} rackId=${rack.id} near=${rack.location} value=${v.ref}
-      onPick=${pickRef} onNew=${() => setCreating(v.type)} onDismiss=${() => setSub(null)} />`}
+      onPick=${(id) => pickRef(id)} onNew=${() => setCreating(v.type)} onDismiss=${() => setSub(null)} />`}
     ${sub === 'shelf' && html`<${PickDialog} kind="device" multi rows=${rows} placed=${placed} rackId=${rack.id} near=${rack.location} value=${v.refs}
       onPick=${(refs) => setV({ ...v, refs })} onNew=${() => setCreating('device')} onDismiss=${() => setSub(null)} />`}
     ${sub === 'look' && html`<${LookDialog} v=${v} row=${refRow} onPick=${(look) => setV({ ...v, look })} onDismiss=${() => setSub(null)} />`}
