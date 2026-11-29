@@ -3,7 +3,7 @@
 // (in het midden, niet uitgerekt). Zo ziet de pc er net zo rustig uit als de app.
 import { html, useState } from '../lib/preact-htm.js';
 import { Icon } from './icons.js';
-import { needsRestock, liveProjects } from './store.js';
+import { needsRestock, liveProjects, moduleOrder } from './store.js';
 import { useData, usePrefs } from './ui.js';
 import { SyncButton, SyncDialog } from './cloud-card.js';
 import { go, home, toStart } from './router.js';
@@ -127,7 +127,7 @@ function Sidebar({ path }) {
       <span>${MODULES.find((x) => x[0] === lastModule)[1]}</span>
     </a>
     <div class="seg side-switch four" role="group" aria-label="Onderdeel">
-      ${MODULES.map(([k, l]) => html`<button type="button" key=${k} class=${lastModule === k ? 'on' : ''} aria-pressed=${lastModule === k}
+      ${moduleOrder(data).map((k) => MODULES.find((m) => m[0] === k)).filter(Boolean).map(([k, l]) => html`<button type="button" key=${k} class=${lastModule === k ? 'on' : ''} aria-pressed=${lastModule === k}
         onClick=${() => switchTo(k)}>${l}</button>`)}
     </div>
     <div class="side-nav">

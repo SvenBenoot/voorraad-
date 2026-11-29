@@ -91,6 +91,14 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID()
   }));
 
 /** Ontbrekende velden aanvullen, zoals kotlinx.serialization dat met standaardwaarden doet. */
+// De onderdelen van de app (tegels op het keuzescherm), in de standaardvolgorde.
+export const MODULE_KEYS = ['inventory', 'projects', 'clients', 'sizes'];
+
+/** De onderdelen in jouw volgorde; onderdelen die er later bijkomen, komen achteraan. */
+export function moduleOrder(d) {
+  return [...new Set([...(d.moduleOrder ?? []).filter((k) => MODULE_KEYS.includes(k)), ...MODULE_KEYS])];
+}
+
 export function normalize(raw) {
   const now = Date.now();
   const categories = raw?.categories?.length
@@ -139,6 +147,8 @@ export function normalize(raw) {
     // Projecten: integratie per klant (sinds 1.28) en hun regels (toestellen, VLAN's, patchlatten, frequenties), ook met deletedAt.
     clients: (raw?.clients ?? []).filter((x) => x?.id != null).map(normClient),
     clientRows: (raw?.clientRows ?? []).filter((x) => x?.id != null && x.clientId != null).map(normRow),
+    // Volgorde van de tegels op het keuzescherm (sinds 1.34); leeg = standaardvolgorde.
+    moduleOrder: [...new Set((Array.isArray(raw?.moduleOrder) ? raw.moduleOrder : []).map(String).filter((k) => MODULE_KEYS.includes(k)))],
   };
   // De categorieën die er in 1.7 bijkwamen één keer toevoegen (vóór "Andere"), tenzij er al een met die naam is.
   if (raw?.categories?.length && !raw.extraCategories) {
@@ -769,6 +779,16 @@ export const store = {
 
   getCatalog() { return backend.loadCatalog(); },
   setCatalog(value) { return backend.saveCatalog(value); },
+
+  // ---- keuzescherm
+
+  setModuleOrder(order) {
+    return this.update((d) => {
+      if (order.join() === moduleOrder(d).join()) return null;
+      d.moduleOrder = [...order];
+      return d;
+    });
+  },
 
   // ---- merken
 

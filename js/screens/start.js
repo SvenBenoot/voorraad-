@@ -1,9 +1,10 @@
 // ---- Keuzescherm
 // Na het inloggen (en telkens je de app opent): kiezen tussen de inventaris, de taken, de projecten en de afmetingen.
 // Onderaan wat binnenkort moet gebeuren, zodat je dat meteen ziet.
-import { html, useState } from '../../lib/preact-htm.js';
+// Lang drukken op een tegel = verslepen naar een andere plaats (gsm en pc); de volgorde gaat mee naar je andere toestellen.
+import { html, useState, useRef, useEffect } from '../../lib/preact-htm.js';
 import { GradientIcon } from '../icons.js';
-import { needsRestock, liveProjects, liveDevices, daysUntil, sortTasks } from '../store.js';
+import { store, needsRestock, liveProjects, liveDevices, daysUntil, sortTasks, moduleOrder } from '../store.js';
 import { useData, BrandBar, IconButton, plural, useDesktop } from '../ui.js';
 import { go } from '../router.js';
 import { SyncButton, SyncDialog } from '../cloud-card.js';
@@ -15,8 +16,9 @@ function greeting() {
   return h < 6 ? 'Goeienacht' : h < 12 ? 'Goeiemorgen' : h < 18 ? 'Goeiemiddag' : 'Goeieavond';
 }
 
-function ModuleCard({ icon, title, lines, onClick }) {
-  return html`<button type="button" class="module-card" onClick=${onClick}>
+function ModuleCard({ icon, title, lines, onClick, cardRef, onPointerDown, lifted, style }) {
+  return html`<button type="button" ref=${cardRef} class=${'module-card' + (lifted ? ' lifted' : '')} style=${style}
+    onClick=${onClick} onPointerDown=${onPointerDown} onContextMenu=${(e) => e.preventDefault()}>
     <span class="module-icon"><${GradientIcon} name=${icon} size=${34} /></span>
     <span class="module-body">
       <span class="module-title">${title}</span>
@@ -24,6 +26,132 @@ function ModuleCard({ icon, title, lines, onClick }) {
     </span>
     ${chev}
   </button>`;
+}
+
+// ---- tegels verslepen
+// Lang drukken (zonder te bewegen) tilt de tegel op; daarna volgt hij je vinger of muis en schuiven de andere opzij.
+// Bewegen vóór het optillen = gewoon scrollen. Loslaten zet de tegel op zijn nieuwe plaats en bewaart de volgorde.
+const HOLD_MS = 450;
+const SLOP = 8;
+
+function ModuleGrid({ cards }) {
+  const data = useData();
+  const order = moduleOrder(data).filter((k) => cards[k]);
+  const refs = useRef({});
+  const drag = useRef(null);
+  const [view, setView] = useState(null); // { key, from, to, slots, dx, dy, settling }
+  const [snap, setSnap] = useState(false); // even zonder animatie, bij het echt wisselen van plaats
+  const blockClick = useRef(false);
+  useEffect(() => { if (snap) requestAnimationFrame(() => setSnap(false)); }, [snap]);
+
+  // Tijdens het slepen niet laten scrollen (gsm). Moet een niet-passieve listener zijn, anders negeert de browser het.
+  useEffect(() => {
+    const stop = (e) => { if (drag.current?.active) e.preventDefault(); };
+    window.addEventListener('touchmove', stop, { passive: false });
+    return () => { window.removeEventListener('touchmove', stop); clear(); };
+  }, []);
+
+  function clear() {
+    const d = drag.current;
+    if (!d) return;
+    clearTimeout(d.timer);
+    window.removeEventListener('pointermove', d.move);
+    window.removeEventListener('pointerup', d.up);
+    window.removeEventListener('pointercancel', d.cancel);
+    drag.current = null;
+  }
+
+  // Welke plaats ligt het dichtst bij het midden van de opgetilde tegel?
+  function target(d, x, y) {
+    const from = d.slots[d.from];
+    const cx = from.left + from.width / 2 + x - d.x0;
+    const cy = from.top + from.height / 2 + y - d.y0;
+    let best = d.from;
+    let dist = Infinity;
+    d.slots.forEach((r, i) => {
+      const v = (r.left + r.width / 2 - cx) ** 2 + (r.top + r.height / 2 - cy) ** 2;
+      if (v < dist) { dist = v; best = i; }
+    });
+    return best;
+  }
+
+  function onPointerDown(e, key) {
+    if (e.button > 0 || drag.current || view) return;
+    const d = { key, id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false };
+    d.move = (ev) => {
+      if (ev.pointerId !== d.id) return;
+      d.x = ev.clientX; d.y = ev.clientY;
+      if (!d.active) {
+        if (Math.hypot(d.x - d.x0, d.y - d.y0) > SLOP) clear();
+        return;
+      }
+      ev.preventDefault();
+      setView({ key, from: d.from, slots: d.slots, dx: d.x - d.x0, dy: d.y - d.y0, to: target(d, d.x, d.y) });
+    };
+    d.up = (ev) => {
+      if (ev.pointerId !== d.id) return;
+      if (!d.active) { clear(); return; }
+      // Na het slepen niet ook nog de tegel openen (de klik komt niet op elk toestel, dus na even vanzelf weer vrij).
+      setTimeout(() => { blockClick.current = false; }, 400);
+      drop(d, target(d, d.x, d.y));
+    };
+    d.cancel = (ev) => {
+      if (ev.pointerId !== d.id) return;
+      const was = d.active;
+      clear();
+      if (was) { setView(null); setTimeout(() => { blockClick.current = false; }, 400); }
+    };
+    d.timer = setTimeout(() => {
+      d.active = true;
+      d.slots = order.map((k) => refs.current[k].getBoundingClientRect());
+      d.from = order.indexOf(key);
+      blockClick.current = true;
+      try { navigator.vibrate?.(10); } catch { /* niet overal */ }
+      setView({ key, from: d.from, slots: d.slots, dx: d.x - d.x0, dy: d.y - d.y0, to: d.from });
+    }, HOLD_MS);
+    drag.current = d;
+    window.addEventListener('pointermove', d.move, { passive: false });
+    window.addEventListener('pointerup', d.up);
+    window.addEventListener('pointercancel', d.cancel);
+  }
+
+  // Eerst de tegel naar zijn nieuwe plaats laten glijden, dan pas de volgorde echt wijzigen (geen sprong).
+  function drop(d, to) {
+    const { slots, from, key } = d;
+    clear();
+    const dx = slots[to].left - slots[from].left;
+    const dy = slots[to].top - slots[from].top;
+    setView({ key, from, slots, dx, dy, to, settling: true });
+    setTimeout(() => {
+      const next = order.filter((k) => k !== key);
+      next.splice(to, 0, key);
+      const full = [...next, ...moduleOrder(store.data).filter((k) => !next.includes(k))];
+      setSnap(true);
+      store.setModuleOrder(full).catch(() => {});
+      setView(null);
+    }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180);
+  }
+
+  // Waar staat elke tegel tijdens het slepen: de opgetilde volgt de vinger, de rest schuift op naar zijn voorlopige plaats.
+  function styleFor(key, i) {
+    if (!view) return null;
+    if (key === view.key) return { transform: `translate(${view.dx}px, ${view.dy}px)${view.settling ? '' : ' scale(1.03)'}` };
+    const { from, to, slots } = view;
+    const j = from < to && i > from && i <= to ? i - 1 : from > to && i >= to && i < from ? i + 1 : i;
+    if (j === i) return null;
+    return { transform: `translate(${slots[j].left - slots[i].left}px, ${slots[j].top - slots[i].top}px)` };
+  }
+
+  return html`<div class=${'module-grid four' + (view ? ' sorting' : '') + (snap ? ' snap' : '')}>
+    ${order.map((k, i) => {
+      const c = cards[k];
+      return html`<${ModuleCard} key=${k} icon=${c.icon} title=${c.title} lines=${c.lines}
+        cardRef=${(el) => { if (el) refs.current[k] = el; }}
+        lifted=${view?.key === k && !view.settling} style=${styleFor(k, i)}
+        onPointerDown=${(e) => onPointerDown(e, k)}
+        onClick=${() => { if (blockClick.current) { blockClick.current = false; return; } go(c.to); }} />`;
+    })}
+  </div>`;
 }
 
 export function StartScreen() {
@@ -77,12 +205,12 @@ export function StartScreen() {
         <h1 class="start-title">${greeting()}</h1>
         <div class="sub">${today.charAt(0).toUpperCase() + today.slice(1)}</div>
       </div>
-      <div class="module-grid four">
-        <${ModuleCard} icon="archive" title="Inventaris" lines=${inventoryLines} onClick=${() => go('/')} />
-        <${ModuleCard} icon="i_checklist" title="Taken" lines=${projectLines} onClick=${() => go('/taken')} />
-        <${ModuleCard} icon="apartment" title="Projecten" lines=${clientLines} onClick=${() => go('/projecten')} />
-        <${ModuleCard} icon="square_foot" title="Afmetingen" lines=${deviceLines} onClick=${() => go('/afmetingen')} />
-      </div>
+      <${ModuleGrid} cards=${{
+        inventory: { icon: 'archive', title: 'Inventaris', lines: inventoryLines, to: '/' },
+        projects: { icon: 'i_checklist', title: 'Taken', lines: projectLines, to: '/taken' },
+        clients: { icon: 'apartment', title: 'Projecten', lines: clientLines, to: '/projecten' },
+        sizes: { icon: 'square_foot', title: 'Afmetingen', lines: deviceLines, to: '/afmetingen' },
+      }} />
       ${soon.length > 0 && html`<section class="start-soon">
         <div class="section">Binnenkort · ${soon.length}</div>
         <div class="note-list">

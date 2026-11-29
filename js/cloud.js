@@ -107,7 +107,7 @@ const docId = (id) => {
 const moveKey = (m) => `${m.time}_${docId(m.itemId)}`;
 
 function metaOf(d) {
-  return { version: d.version, categories: d.categories, brands: d.brands, hiddenBrands: d.hiddenBrands, pickList: d.pickList, extraCategories: true };
+  return { version: d.version, categories: d.categories, brands: d.brands, hiddenBrands: d.hiddenBrands, pickList: d.pickList, moduleOrder: d.moduleOrder ?? [], extraCategories: true };
 }
 
 /** Logboek als id → regel. Twee regels met dezelfde tijd en hetzelfde artikel krijgen een volgnummer. */
@@ -426,7 +426,7 @@ function listen() {
       store.applyRemote((d) => {
         if (same(metaOf(d), metaOf(normalize({ ...d, ...m })))) return null;
         const n = normalize({ ...d, ...m });
-        return { ...d, categories: n.categories, brands: n.brands, hiddenBrands: n.hiddenBrands, pickList: n.pickList };
+        return { ...d, categories: n.categories, brands: n.brands, hiddenBrands: n.hiddenBrands, pickList: n.pickList, moduleOrder: n.moduleOrder };
       });
     }, fail),
     F.onSnapshot(fullItems ? items : F.query(items, F.where('at', '>', since(seenItems))), opts, onColl('items'), fail),
@@ -491,6 +491,7 @@ function merge(remote, local) {
   r.brands.push(...local.brands.filter((b) => !brands.has(b.toLowerCase())));
   const picks = new Set(r.pickList.map((p) => p.itemId));
   r.pickList.push(...local.pickList.filter((p) => !picks.has(p.itemId)));
+  if (!r.moduleOrder.length) r.moduleOrder = local.moduleOrder ?? [];
   // Projecten, notities en afmetingen: per stuk wint de recentste wijziging (verwijderen telt ook als wijziging).
   for (const key of ['projects', 'notes', 'devices', 'sketches', 'clients', 'clientRows']) {
     const byId = new Map(r[key].map((x) => [x.id, x]));
