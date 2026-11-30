@@ -38,6 +38,9 @@ const AV = {
   // Scanner (1.39): streepjescode tussen hoeken van een zoeker.
   barcode: line('M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16')
     + solid(rect(6.5, 7.5, 7.7, 16.5) + rect(9, 7.5, 9.8, 16.5) + rect(11, 7.5, 12.8, 16.5) + rect(14, 7.5, 14.8, 16.5) + rect(16.1, 7.5, 17.5, 16.5)),
+  // Tekst lezen (1.40): letter T tussen dezelfde hoeken.
+  textscan: line('M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16')
+    + line('M7.5 8h9M12 8v8.5'),
   combo: line(rect(3, 3.5, 21, 14.5)) + line('M6 17.5h12a1 1 0 0 1 0 3H6a1 1 0 0 1 0-3z'),
   // Schetsen (1.27): pen, markeerstift, gum, ongedaan maken / opnieuw, meer.
   i_pen: line('M4 20l1.2-4.6L15.6 5a2.1 2.1 0 0 1 3 0l.4.4a2.1 2.1 0 0 1 0 3L8.6 18.8z') + line('M13.8 6.8l3.4 3.4'),
