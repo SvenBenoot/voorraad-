@@ -5,7 +5,7 @@
 import { html, useEffect, useRef, useState } from '../lib/preact-htm.js';
 
 const scripts = {};
-function loadScript(file, global) {
+export function loadScript(file, global) {
   if (window[global]) return Promise.resolve(window[global]);
   scripts[file] ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
@@ -164,6 +164,27 @@ export function unlockAudio() {
     if (audio.state === 'suspended') audio.resume();
   } catch { /* geen geluid */ }
 }
+/** Een of meer korte tonen na elkaar ([freqs] in Hz), bv. [1320] = gelukt, [520, 520] = let op. */
+export function tones(freqs, len = 0.11) {
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    freqs.forEach((f, i) => {
+      const t = audio.currentTime + i * (len + 0.05);
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g).connect(audio.destination);
+      o.start(t);
+      o.stop(t + len + 0.01);
+    });
+  } catch { /* geen geluid, geen probleem */ }
+}
+
 /** Korte piep; iPhone kent geen trillen vanuit een web-app. */
 export function beep() {
   try {

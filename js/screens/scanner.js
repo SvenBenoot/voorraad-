@@ -1,0 +1,337 @@
+// ---- Scanner
+// Los onderdeel: een barcode scannen en het nummer naar het klembord, om te plakken in Excel of waar dan ook.
+// Elke code in beeld krijgt een kader; tik op het kader om die code te nemen (handig als er meerdere boven elkaar staan).
+// Reeks = meerdere codes na elkaar, daarna alles in één keer kopiëren. Er wordt niets bewaard behalve de instellingen;
+// de reeks staat enkel in het geheugen en is weg als je het onderdeel verlaat.
+import { html, useEffect, useRef, useState } from '../../lib/preact-htm.js';
+import { prefs } from '../store.js';
+import { usePrefs, BrandBar, IconButton, Button, StatusBanner, toast } from '../ui.js';
+import { Icon } from '../icons.js';
+import { go } from '../router.js';
+import { tones } from '../scanner.js';
+import { makeCodeReader } from '../barcodes.js';
+
+const KEEP_MS = 450; // zo lang blijft een kader staan nadat de code uit beeld is
+const OK_TONE = [1568];
+const DUP_TONE = [440, 440];
+
+/** Naar het klembord. Moet rechtstreeks vanuit een tik gebeuren, anders laten sommige toestellen het niet toe. */
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch { /* oudere manier proberen */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Waar komt een punt van het camerabeeld op het scherm (beeld vult het vak, de randen vallen weg). */
+function viewOf(video) {
+  const vw = video.videoWidth, vh = video.videoHeight, ew = video.clientWidth, eh = video.clientHeight;
+  if (!vw || !vh || !ew || !eh) return null;
+  const s = Math.max(ew / vw, eh / vh);
+  const cw = ew / s, ch = eh / s;
+  return { s, crop: { x: (vw - cw) / 2, y: (vh - ch) / 2, w: cw, h: ch } };
+}
+
+export function ScannerScreen() {
+  const p = usePrefs();
+  const [series, setSeries] = useState(false);
+  const [list, setList] = useState([]); // de reeks: enkel in het geheugen
+  const [codes, setCodes] = useState([]); // kaders in beeld
+  const [last, setLast] = useState(null); // { text, ok } laatste kopie (enkel)
+  const [pending, setPending] = useState(null); // automatisch gevonden, maar kopiëren vraagt een tik
+  const [flash, setFlash] = useState(null); // 'ok' | 'dup', even een gekleurde rand
+  const [torch, setTorch] = useState(false);
+  const [caps, setCaps] = useState({});
+  const [zoom, setZoom] = useState(1);
+  const state = useRef({});
+  state.current = { series, list, p };
+
+  const signal = (kind) => {
+    const s = state.current.p;
+    if (s.bcSound) tones(kind === 'ok' ? OK_TONE : DUP_TONE);
+    if (s.bcVibrate) { try { navigator.vibrate?.(kind === 'ok' ? 60 : [40, 60, 40]); } catch { /* niet overal */ } }
+    setFlash({ kind, at: Date.now() });
+  };
+
+  // Een code nemen: in Reeks toevoegen (of melden dat ze er al in zit), anders kopiëren.
+  // [tap] = vanuit een tik (dan mag kopiëren altijd); automatisch kan kopiëren mislukken, dan vragen we een tik.
+  const take = (track, tap) => {
+    const { series: inSeries, list: cur } = state.current;
+    if (inSeries) {
+      if (cur.includes(track.text)) { track.state = 'dup'; signal('dup'); return; }
+      track.state = 'ok';
+      setList([...cur, track.text]);
+      signal('ok');
+      return;
+    }
+    track.state = 'ok';
+    const run = copy(track.text);
+    if (tap) { setPending(null); setLast({ text: track.text }); signal('ok'); return; }
+    run.then((ok) => {
+      if (ok) { setPending(null); setLast({ text: track.text }); signal('ok'); }
+      else { track.state = null; track.held = true; setPending(track.text); tones(OK_TONE); }
+    });
+  };
+
+  const tapPending = () => {
+    const text = pending;
+    copy(text);
+    setPending(null);
+    setLast({ text });
+    signal('ok');
+  };
+
+  const copyAll = () => {
+    const text = list.join(p.bcJoin === 'TAB' ? '\t' : '\n');
+    copy(text).then((ok) => toast(ok ? `${list.length === 1 ? '1 code' : list.length + ' codes'} gekopieerd` : 'Kopiëren lukte niet'));
+  };
+  const clearAll = () => {
+    const keep = list;
+    setList([]);
+    toast('Reeks gewist', { label: 'Ongedaan maken', onClick: () => setList(keep) });
+  };
+
+  // Kader-kleur kort laten zien.
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 500);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  const formats = { linear: p.bcLinear, qr: p.bcQr, matrix: p.bcMatrix };
+
+  return html`<div class="screen scr-codes">
+    <${BrandBar} title="Scanner">
+      ${caps.torch && html`<${IconButton} icon=${torch ? 'i_flash_on' : 'i_flash_off'} label=${torch ? 'Zaklamp uit' : 'Zaklamp aan'}
+        cls=${torch ? 'accent' : ''} onClick=${() => setTorch(!torch)} />`}
+      <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
+    <//>
+    <div class="codes-top">
+      <div class="seg" role="group" aria-label="Manier van scannen">
+        <button type="button" class=${!series ? 'on' : ''} aria-pressed=${!series} onClick=${() => { setSeries(false); setPending(null); }}>Enkel</button>
+        <button type="button" class=${series ? 'on' : ''} aria-pressed=${series}
+          onClick=${() => { setSeries(true); setPending(null); setLast(null); }}>Reeks${list.length ? ' · ' + list.length : ''}</button>
+      </div>
+    </div>
+
+    <${CodeCamera} mode=${series} formats=${formats} auto=${p.bcAuto} torch=${torch} zoom=${zoom} onCaps=${setCaps}
+      codes=${codes} onCodes=${setCodes} onTake=${take} flash=${flash?.kind}
+      zoomButton=${caps.zoom && html`<button type="button" class="codes-zoom" aria-label="Zoom"
+        onClick=${(e) => { e.stopPropagation(); setZoom(nextZoom(zoom, caps.zoom)); }}>${zoom}×</button>`} />
+
+    <div class="codes-bottom">
+      ${series ? html`<${SeriesCard} list=${list} onRemove=${(i) => setList(list.filter((_, j) => j !== i))}
+          onCopyOne=${(t) => copy(t).then((ok) => ok && toast('Gekopieerd'))} onCopyAll=${copyAll} onClear=${clearAll} join=${p.bcJoin} />`
+        : pending ? html`<${StatusBanner} tone="blue" icon="i_copy" title="Tik om te kopiëren" text=${html`<span class="mono codes-num">${pending}</span>`}
+            onClick=${tapPending} trailing=${html`<${Button} kind="primary" onClick=${(e) => { e.stopPropagation(); tapPending(); }}>Kopiëren<//>`} />`
+        : last ? html`<${StatusBanner} tone="green" icon="i_check_circle" title="Gekopieerd" text=${html`<span class="mono codes-num">${last.text}</span>`} />`
+        : html`<${StatusBanner} tone="gray" icon="barcode" title="Klaar om te scannen"
+            text=${p.bcAuto ? 'Richt op een code.' : 'Tik op een code om ze te kopiëren.'} />`}
+    </div>
+  </div>`;
+}
+
+function nextZoom(z, cap) {
+  const steps = [1, 2, 3, 5].filter((v) => v >= cap.min && v <= cap.max);
+  if (!steps.length) return 1;
+  const i = steps.indexOf(z);
+  return steps[(i + 1) % steps.length];
+}
+
+/** De reeks: wat je al scande, met kopiëren (alles of één) en wissen. */
+function SeriesCard({ list, onRemove, onCopyOne, onCopyAll, onClear, join }) {
+  const end = useRef(null);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [list.length]);
+  if (!list.length) {
+    return html`<${StatusBanner} tone="gray" icon="i_checklist" title="Nog niets gescand"
+      text=${join === 'TAB' ? 'Alles kopiëren zet de codes naast elkaar.' : 'Alles kopiëren zet de codes onder elkaar.'} />`;
+  }
+  return html`<div class="card codes-series">
+    <div class="codes-list">
+      ${list.map((t, i) => html`<div class="codes-row" key=${t}>
+        <span class="codes-i">${i + 1}</span>
+        <button type="button" class="codes-text mono" title="Kopiëren" onClick=${() => onCopyOne(t)}>${t}</button>
+        <${IconButton} icon="i_close" size=${20} label="Weghalen" onClick=${() => onRemove(i)} />
+      </div>`)}
+      <div ref=${end}></div>
+    </div>
+    <div class="btn-row">
+      <${Button} onClick=${onClear}>Wissen<//>
+      <${Button} kind="primary" icon="i_copy" onClick=${onCopyAll}>Alles kopiëren<//>
+    </div>
+  </div>`;
+}
+
+/**
+ * Camerabeeld met een kader rond elke code. Tik op een kader = die code nemen; tik ergens in het beeld als er
+ * maar één code is = die nemen. [auto]: neemt zelf de code als er precies één in beeld is (één keer per keer in beeld).
+ */
+function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, onTake, flash, zoomButton }) {
+  const video = useRef(null);
+  const tracks = useRef([]);
+  const trackRef = useRef(null);
+  const opts = useRef({});
+  opts.current = { formats, auto, onCodes, onTake };
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let stopped = false;
+    let stream;
+    let timer;
+    let nextId = 1;
+    (async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('geen camera'), { name: 'NotSupported' });
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          // Full HD: kleine serienummers hebben veel pixels nodig.
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        });
+        if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+        const v = video.current;
+        v.srcObject = stream;
+        await v.play().catch(() => {});
+        const track = stream.getVideoTracks()[0];
+        trackRef.current = track;
+        const c = track.getCapabilities?.() ?? {};
+        if (c.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+        onCaps({ torch: !!c.torch, zoom: c.zoom && c.zoom.max >= 2 ? { min: c.zoom.min, max: c.zoom.max } : null });
+        const reader = await makeCodeReader();
+        const tick = async () => {
+          if (stopped) return;
+          const o = opts.current;
+          try {
+            const view = v.readyState >= 2 && !document.hidden ? viewOf(v) : null;
+            if (view && (o.formats.linear || o.formats.qr || o.formats.matrix)) {
+              const found = await reader.read(v, view.crop, o.formats);
+              if (stopped) return;
+              update(found, view);
+            } else if (track.readyState === 'ended') {
+              setAttempt((n) => n + 1); // camera viel weg (app even weg geweest): opnieuw starten
+              return;
+            }
+          } catch { /* volgende beeld */ }
+          timer = setTimeout(tick, 40);
+        };
+        tick();
+      } catch (e) {
+        setError(e?.name === 'NotAllowedError' ? 'denied' : 'failed');
+      }
+    })();
+
+    // Nieuwe vondsten koppelen aan de kaders die er al waren (zelfde code, dichtstbij), zodat een kader rustig meebeweegt.
+    function update(found, view) {
+      const now = performance.now();
+      const list = tracks.current;
+      const { s, crop } = view;
+      for (const f of found) {
+        const box = { x: (f.x - crop.x) * s, y: (f.y - crop.y) * s, w: f.w * s, h: f.h * s };
+        const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+        let best = null, dist = Infinity;
+        for (const t of list) {
+          if (t.text !== f.text || t.seen === now) continue;
+          const d = Math.hypot(t.x + t.w / 2 - cx, t.y + t.h / 2 - cy);
+          if (d < dist) { dist = d; best = t; }
+        }
+        if (best && dist < 200) {
+          const k = 0.6; // naar de nieuwe plaats schuiven, niet springen
+          best.x += (box.x - best.x) * k; best.y += (box.y - best.y) * k; best.w += (box.w - best.w) * k; best.h += (box.h - best.h) * k;
+          best.seen = now; best.hits++;
+        } else {
+          list.push({ id: nextId++, text: f.text, kind: f.kind, ...box, seen: now, hits: 1, state: null });
+        }
+      }
+      tracks.current = list.filter((t) => now - t.seen < KEEP_MS);
+      const o = opts.current;
+      // Automatisch: precies één code in beeld, minstens twee keer gezien (geen toevallige vondst), nog niet genomen.
+      if (o.auto) {
+        const live = tracks.current.filter((t) => now - t.seen < 200);
+        if (live.length === 1 && live[0].hits >= 2 && !live[0].state && !live[0].held) o.onTake(live[0], false);
+      }
+      o.onCodes(tracks.current.map((t) => ({ ...t })));
+    }
+
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+      trackRef.current = null;
+      tracks.current = [];
+      onCodes([]);
+    };
+  }, [attempt]);
+
+  // Andere manier gekozen (Enkel/Reeks): wat in beeld staat, mag opnieuw genomen worden.
+  useEffect(() => {
+    for (const t of tracks.current) { t.state = null; t.held = false; }
+    onCodes(tracks.current.map((x) => ({ ...x })));
+  }, [mode]);
+
+  // Terug naar de app na een andere app: camera kan gestopt zijn.
+  useEffect(() => {
+    const onVis = () => { if (!document.hidden && trackRef.current?.readyState === 'ended') setAttempt((n) => n + 1); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
+  useEffect(() => {
+    const t = trackRef.current;
+    if (t?.getCapabilities?.()?.torch) t.applyConstraints({ advanced: [{ torch }] }).catch(() => {});
+  }, [torch]);
+  useEffect(() => {
+    const t = trackRef.current;
+    if (t?.getCapabilities?.()?.zoom) t.applyConstraints({ advanced: [{ zoom }] }).catch(() => {});
+  }, [zoom]);
+
+  const pick = (id) => {
+    const t = tracks.current.find((x) => x.id === id);
+    if (t) { onTake(t, true); onCodes(tracks.current.map((x) => ({ ...x }))); }
+  };
+  // Tik naast een kader: als er maar één code in beeld is, die nemen.
+  const tapView = () => {
+    if (tracks.current.length === 1) pick(tracks.current[0].id);
+  };
+
+  if (error) {
+    return html`<div class="scanner scanner-error codes-cam">
+      <div class="empty-icon"><${Icon} name="videocam_off" size=${32} /></div>
+      <div class="empty-title">Geen toegang tot de camera</div>
+      <div class="empty-text">${error === 'denied' ? 'Geef de app toegang tot de camera en probeer opnieuw.' : 'De camera kon niet starten.'}</div>
+      <button type="button" class="btn btn-secondary" onClick=${() => { setError(null); setAttempt((n) => n + 1); }}><span>Opnieuw proberen</span></button>
+    </div>`;
+  }
+
+  const multi = codes.length > 1;
+  return html`<div class=${'scanner codes-cam' + (flash ? ' flash-' + flash : '')} onClick=${tapView}>
+    <video ref=${video} playsinline muted autoplay></video>
+    <div class="codes-layer">
+      ${codes.map((c) => {
+        // Minstens een vingertop groot, ook voor een dunne barcode.
+        const w = Math.max(c.w, 56), h = Math.max(c.h, 44);
+        const x = c.x - (w - c.w) / 2, y = c.y - (h - c.h) / 2;
+        return html`<button type="button" key=${c.id} class=${'codes-box' + (c.state ? ' ' + c.state : '')}
+          style=${`left:${x}px;top:${y}px;width:${w}px;height:${h}px`} aria-label=${'Kopiëren: ' + c.text}
+          onClick=${(e) => { e.stopPropagation(); pick(c.id); }}>
+          <span class="codes-tag">${c.state === 'ok' ? html`<${Icon} name="i_check" size=${14} />` : c.state === 'dup' ? 'Al gescand · ' : ''}<span class="mono">${c.text}</span></span>
+        </button>`;
+      })}
+    </div>
+    ${multi && !codes.some((c) => c.state) && html`<div class="codes-hint">Tik op de juiste code</div>`}
+    ${zoomButton}
+  </div>`;
+}

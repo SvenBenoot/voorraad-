@@ -1,5 +1,5 @@
 // ---- Keuzescherm
-// Na het inloggen (en telkens je de app opent): kiezen tussen de inventaris, de taken, de projecten en de afmetingen.
+// Na het inloggen (en telkens je de app opent): kiezen tussen de inventaris, de taken, de projecten, de afmetingen en de scanner.
 // Onderaan wat binnenkort moet gebeuren, zodat je dat meteen ziet.
 // Lang drukken op een tegel = verslepen naar een andere plaats (gsm en pc); de volgorde gaat mee naar je andere toestellen.
 import { html, useState, useRef, useEffect } from '../../lib/preact-htm.js';
@@ -210,6 +210,7 @@ export function StartScreen() {
         projects: { icon: 'i_checklist', title: 'Taken', lines: projectLines, to: '/taken' },
         clients: { icon: 'apartment', title: 'Projecten', lines: clientLines, to: '/projecten' },
         sizes: { icon: 'square_foot', title: 'Afmetingen', lines: deviceLines, to: '/afmetingen' },
+        scanner: { icon: 'barcode', title: 'Scanner', lines: [{ text: 'Scannen en kopiëren' }], to: '/scanner' },
       }} />
       ${soon.length > 0 && html`<section class="start-soon">
         <div class="section">Binnenkort · ${soon.length}</div>
