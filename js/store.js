@@ -92,7 +92,7 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID()
 
 /** Ontbrekende velden aanvullen, zoals kotlinx.serialization dat met standaardwaarden doet. */
 // De onderdelen van de app (tegels op het keuzescherm), in de standaardvolgorde.
-export const MODULE_KEYS = ['inventory', 'projects', 'clients', 'sizes'];
+export const MODULE_KEYS = ['inventory', 'projects', 'clients', 'sizes', 'scanner'];
 
 /** De onderdelen in jouw volgorde; onderdelen die er later bijkomen, komen achteraan. */
 export function moduleOrder(d) {
@@ -966,7 +966,9 @@ function freshCode(d) {
 // ---- instellingen (klein, per toestel)
 
 const SETTINGS_KEY = 'voorraad-instellingen';
-const settingDefaults = { cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, projectsAt: 0, projectsFullAt: 0, notesAt: 0, notesFullAt: 0, devicesAt: 0, devicesFullAt: 0, sketchesAt: 0, sketchesFullAt: 0, clientsAt: 0, clientsFullAt: 0, clientRowsAt: 0, clientRowsFullAt: 0, routesV: 0, penSeen: false, sketchTool: null, photosCleared: false, cloudDirty: false, theme: 'SYSTEM', sort: 'NAME', swipeLearned: false, lastBackup: 0, scanSound: true, startAt: '/start', projectSort: 'RECENT', unit: 'mm', deviceSeed: 0 };
+const settingDefaults = { cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, projectsAt: 0, projectsFullAt: 0, notesAt: 0, notesFullAt: 0, devicesAt: 0, devicesFullAt: 0, sketchesAt: 0, sketchesFullAt: 0, clientsAt: 0, clientsFullAt: 0, clientRowsAt: 0, clientRowsFullAt: 0, routesV: 0, penSeen: false, sketchTool: null, photosCleared: false, cloudDirty: false, theme: 'SYSTEM', sort: 'NAME', swipeLearned: false, lastBackup: 0, scanSound: true, startAt: '/start', projectSort: 'RECENT', unit: 'mm', deviceSeed: 0,
+  // Scanner (1.39): automatisch nemen, geluid, trillen, reeks onder (LINE) of naast elkaar (TAB), welke soorten codes.
+  bcAuto: false, bcSound: true, bcVibrate: true, bcJoin: 'LINE', bcLinear: true, bcQr: true, bcMatrix: true };
 
 function readSettings() {
   try { return { ...settingDefaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }

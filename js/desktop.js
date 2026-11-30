@@ -31,10 +31,11 @@ const PROJECT_PATHS = ['taken', 'lijst'];
 // Projecten (per klant): overzicht, dan de lopende projecten.
 const CLIENT_PATHS = ['projecten', 'project'];
 const SIZE_PATHS = ['afmetingen', 'afmeting', 'combineren'];
+const SCANNER_PATHS = ['scanner'];
 // Instellingen hoort bij alle onderdelen: dan blijft de zijbalk van het onderdeel waar je vandaan kwam.
 const SHARED = ['instellingen', 'verwijderde-lijsten', 'verwijderde-projecten', 'verwijderde-afmetingen'];
 let lastModule = 'inventory';
-const MODULES = [['inventory', 'Inventaris', '/'], ['projects', 'Taken', '/taken'], ['clients', 'Projecten', '/projecten'], ['sizes', 'Afmetingen', '/afmetingen']];
+const MODULES = [['inventory', 'Inventaris', '/'], ['projects', 'Taken', '/taken'], ['clients', 'Projecten', '/projecten'], ['sizes', 'Afmetingen', '/afmetingen'], ['scanner', 'Scanner', '/scanner']];
 
 function ProjectNav({ section, id }) {
   const data = useData();
@@ -109,6 +110,18 @@ function SizeNav({ section }) {
     ${creating && html`<${DeviceDialog} onDismiss=${() => setCreating(false)} onSaved=${(x) => go('/afmeting/' + x.id)} />`}`;
 }
 
+// Scanner: enkel het scherm zelf en de instellingen.
+function ScannerNav({ section }) {
+  const item = (to, icon, label, on) => html`<a key=${to} href=${'#' + to} class=${'side-item' + (on ? ' on' : '')}
+    aria-current=${on ? 'page' : null}
+    onClick=${(e) => { e.preventDefault(); if (on) return; if (to === '/scanner') home('/scanner'); else go(to); }}>
+    <${Icon} name=${icon} size=${22} /><span class="ellipsis">${label}</span>
+  </a>`;
+  return html`
+    ${item('/scanner', 'barcode', 'Scanner', section === 'scanner')}
+    ${item('/instellingen', 'i_settings', 'Instellingen', SHARED.includes(section))}`;
+}
+
 function Sidebar({ path }) {
   const data = useData();
   const p = usePrefs();
@@ -117,6 +130,7 @@ function Sidebar({ path }) {
   if (PROJECT_PATHS.includes(section)) lastModule = 'projects';
   else if (CLIENT_PATHS.includes(section)) lastModule = 'clients';
   else if (SIZE_PATHS.includes(section)) lastModule = 'sizes';
+  else if (SCANNER_PATHS.includes(section)) lastModule = 'scanner';
   else if (!SHARED.includes(section)) lastModule = 'inventory';
   const projects = lastModule === 'projects';
   const restock = data.items.filter(needsRestock).length;
@@ -131,7 +145,7 @@ function Sidebar({ path }) {
         onClick=${() => switchTo(k)}>${l}</button>`)}
     </div>
     <div class="side-nav">
-      ${projects ? html`<${ProjectNav} section=${section} id=${id} />` : lastModule === 'clients' ? html`<${ClientNav} section=${section} id=${id} />` : lastModule === 'sizes' ? html`<${SizeNav} section=${section} />` : NAV.map((n) => {
+      ${projects ? html`<${ProjectNav} section=${section} id=${id} />` : lastModule === 'clients' ? html`<${ClientNav} section=${section} id=${id} />` : lastModule === 'sizes' ? html`<${SizeNav} section=${section} />` : lastModule === 'scanner' ? html`<${ScannerNav} section=${section} />` : NAV.map((n) => {
         const on = n.match.includes(section);
         return html`<a key=${n.path} href=${'#' + n.path} class=${'side-item' + (on ? ' on' : '')} aria-current=${on ? 'page' : null}
           onClick=${(e) => { e.preventDefault(); if (section === n.path.slice(1)) return; if (n.path === '/') home(); else go(n.path); }}>

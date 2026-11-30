@@ -93,8 +93,11 @@ export function SettingsScreen() {
   };
 
   const themes = [['SYSTEM', 'Volgens systeem'], ['LIGHT', 'Licht'], ['DARK', 'Donker']];
-  const starts = [['/start', 'Home'], ['/', 'Inventaris'], ['/taken', 'Taken'], ['/projecten', 'Projecten'], ['/afmetingen', 'Afmetingen']];
+  const starts = [['/start', 'Home'], ['/', 'Inventaris'], ['/taken', 'Taken'], ['/projecten', 'Projecten'], ['/afmetingen', 'Afmetingen'], ['/scanner', 'Scanner']];
   const units = [['mm', 'Millimeter'], ['cm', 'Centimeter']];
+  const joins = [['LINE', 'Onder elkaar'], ['TAB', 'Naast elkaar']];
+  // Minstens één soort blijft aan.
+  const codeKinds = [['bcLinear', 'Streepjescodes'], ['bcQr', 'QR-codes'], ['bcMatrix', 'Data Matrix']];
   const deletedDevices = data.devices.filter((x) => x.deletedAt).length;
   const projectSorts = [['RECENT', 'Laatst gewijzigd'], ['NAME', 'Naam']];
   const deletedProjects = data.projects.filter((x) => x.deletedAt).length;
@@ -157,6 +160,27 @@ export function SettingsScreen() {
       <${Card}>
         <div class="set-label">Maten in</div>
         <div class="chip-row tight">${units.map(([k, l]) => html`<${FilterChip} selected=${p.unit === k} onClick=${() => prefs.set({ unit: k })}>${l}<//>`)}</div>
+      <//></section>
+
+      <section class="set-block"><${SectionHeader}>Scanner<//>
+      <${Card}>
+        <div class="setting-row first">
+          <div><div class="card-title">Automatisch scannen</div><div class="small faint">Zonder tikken als er één code in beeld is.</div></div>
+          <${Switch} checked=${p.bcAuto} label="Automatisch scannen" onChange=${(v) => prefs.set({ bcAuto: v })} />
+        </div>
+        <div class="setting-row">
+          <div><div class="card-title">Geluid</div></div>
+          <${Switch} checked=${p.bcSound} label="Geluid" onChange=${(v) => prefs.set({ bcSound: v })} />
+        </div>
+        ${'vibrate' in navigator && html`<div class="setting-row">
+          <div><div class="card-title">Trillen</div></div>
+          <${Switch} checked=${p.bcVibrate} label="Trillen" onChange=${(v) => prefs.set({ bcVibrate: v })} />
+        </div>`}
+        <div class="set-label">Reeks kopiëren</div>
+        <div class="chip-row tight">${joins.map(([k, l]) => html`<${FilterChip} selected=${p.bcJoin === k} onClick=${() => prefs.set({ bcJoin: k })}>${l}<//>`)}</div>
+        <div class="set-label">Codes lezen</div>
+        <div class="chip-row tight wrap">${codeKinds.map(([k, l]) => html`<${FilterChip} selected=${p[k]}
+          onClick=${() => { if (!p[k] || codeKinds.some(([o]) => o !== k && p[o])) prefs.set({ [k]: !p[k] }); }}>${l}<//>`)}</div>
       <//></section>
 
       <section class="set-block"><${SectionHeader}>Productlijst<//>

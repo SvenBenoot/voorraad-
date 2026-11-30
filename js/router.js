@@ -35,7 +35,7 @@ export function go(path, { replace = false } = {}) {
 export function startAtChooser(target = '/start') {
   if (location.hash && location.hash !== '#') return;
   history.replaceState({ depth: 0, base: true }, '', '#/start');
-  if (['/', '/taken', '/projecten', '/afmetingen'].includes(target)) history.pushState({ depth: 1, base: true }, '', '#' + target);
+  if (['/', '/taken', '/projecten', '/afmetingen', '/scanner'].includes(target)) history.pushState({ depth: 1, base: true }, '', '#' + target);
 }
 
 /** Terug naar het vorige scherm; is er geen (bv. app net geopend op een artikel), dan naar [fallback]. */

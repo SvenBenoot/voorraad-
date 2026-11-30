@@ -20,6 +20,7 @@ import { StartScreen } from './screens/start.js';
 import { ProjectsScreen, ProjectScreen, ProjectTrashScreen } from './screens/projects.js';
 import { ClientsScreen, ClientScreen, ClientTrashScreen } from './screens/clients.js';
 import { SketchScreen } from './screens/sketch.js';
+import { ScannerScreen } from './screens/scanner.js';
 import { DevicesScreen, DeviceScreen, ComboScreen, DeviceTrashScreen } from './screens/devices.js';
 import { useDesktop, DesktopShell } from './desktop.js';
 
@@ -50,6 +51,8 @@ function screenFor(path) {
     case 'afmeting': return html`<${DeviceScreen} key=${'d' + b} id=${b} />`;
     case 'combineren': return html`<${ComboScreen} />`;
     case 'verwijderde-afmetingen': return html`<${DeviceTrashScreen} />`;
+    // Scanner (sinds 1.39): los onderdeel, barcode naar het klembord.
+    case 'scanner': return html`<${ScannerScreen} />`;
     default: return html`<${HomeScreen} />`;
   }
 }
@@ -91,7 +94,7 @@ document.addEventListener('pointerdown', (e) => {
   }
   // Sinds 1.28 heet het vroegere Projecten "Taken" (adres #/taken). Wie de app met Projecten liet openen, krijgt Taken.
   if ((prefs.value.routesV || 0) < 1) prefs.set({ routesV: 1, ...(prefs.value.startAt === '/projecten' ? { startAt: '/taken' } : {}) });
-  startAtChooser(prefs.value.startAt); // keuzescherm, of Inventaris/Taken/Projecten/Afmetingen (Instellingen)
+  startAtChooser(prefs.value.startAt); // keuzescherm, of Inventaris/Taken/Projecten/Afmetingen/Scanner (Instellingen)
   render(html`<${App} />`, document.getElementById('app'));
   // Online opslaan (als je op dit toestel ingelogd bent); de app werkt intussen al gewoon.
   cloud.start();
