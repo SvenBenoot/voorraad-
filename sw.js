@@ -1,7 +1,7 @@
 // ---- Offline werken
 // Alle bestanden van de app worden bij de eerste keer bewaard, zodat de app ook zonder internet opent
 // (in de bestelwagen, in een kelder…). Nieuwe versie = CACHE-naam ophogen (zelfde als js/version.js).
-const CACHE = 'voorraad-1.40.0';
+const CACHE = 'voorraad-1.41.0';
 // Tekst lezen (lib/tesseract, ± 7 MB): pas geladen bij het eerste gebruik en apart bewaard, zodat een nieuwe versie
 // van de app dat niet telkens opnieuw moet downloaden. Nieuwe naam enkel als die bestanden zelf veranderen.
 const OCR_CACHE = 'voorraad-ocr-6.0.1';
