@@ -1548,3 +1548,23 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .codes-row .codes-text { flex: 1; min-width: 0; padding: 10px 0; border: 0; background: none; color: var(--text); font-size: 15px; text-align: left;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .codes-box { transition: none; } }
+/* Tekst lezen (1.40): knop, stilstaand beeld met de gevonden woorden */
+.codes-top { display: flex; gap: 8px; align-items: stretch; }
+.codes-top .seg { flex: 1; }
+.codes-textbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--card-edge); background: var(--card-fill); color: var(--accent); font: inherit; font-size: 15px; font-weight: 600; }
+.codes-textbtn:active { background: var(--accent-bg); }
+.codes-still { position: absolute; inset: 0; background: #000; z-index: 2; }
+.codes-still img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.codes-word { position: absolute; padding: 0; border: 2px solid rgba(255, 255, 255, .8); border-radius: 7px; background: rgba(255, 255, 255, .08); cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.codes-word.likely { border-color: #4db6d6; background: rgba(48, 169, 206, .2); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 0 14px rgba(48, 169, 206, .6); }
+.codes-word:active { background: rgba(69, 192, 138, .35); border-color: #45c08a; }
+.codes-busy { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px; padding: 12px 18px;
+  border-radius: 999px; background: rgba(12, 23, 28, .85); color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.codes-close { position: absolute; right: 10px; top: 10px; width: 44px; height: 44px; border-radius: 22px; border: 1px solid rgba(255, 255, 255, .45);
+  background: rgba(12, 23, 28, .72); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, .3); border-top-color: #fff; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.codes-edit { width: 100%; height: 52px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-fill); color: var(--text); outline: none; }
+.codes-edit:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
