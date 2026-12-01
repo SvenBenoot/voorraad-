@@ -3,17 +3,19 @@
 // Elke code in beeld krijgt een kader; tik op het kader om die code te nemen (handig als er meerdere boven elkaar staan).
 // Reeks = meerdere codes na elkaar, daarna alles in één keer kopiëren. Er wordt niets bewaard behalve de instellingen;
 // de reeks staat enkel in het geheugen en is weg als je het onderdeel verlaat.
-// Tekst (1.40): nummer zonder barcode lezen van een stilstaand beeld; dat beeld blijft in het geheugen, geen foto.
+// Tekst (1.40, herwerkt in 1.41): een vak om tekst te typen, te plakken of met de tekstscan van het toestel in te vullen,
+// of een foto laten lezen door de eigen lezer (op het toestel). De foto blijft enkel in het geheugen.
 import { html, useEffect, useRef, useState } from '../../lib/preact-htm.js';
 import { prefs } from '../store.js';
-import { usePrefs, BrandBar, IconButton, Button, StatusBanner, Dialog, DialogButtons, toast } from '../ui.js';
+import { usePrefs, BrandBar, IconButton, Button, FilterChip, StatusBanner, Dialog, DialogButtons, toast } from '../ui.js';
 import { Icon } from '../icons.js';
 import { go } from '../router.js';
 import { tones } from '../scanner.js';
 import { makeCodeReader } from '../barcodes.js';
 import { readText, warmUp, stopOcr } from '../ocr.js';
 
-const KEEP_MS = 450; // zo lang blijft een kader staan nadat de code uit beeld is
+const KEEP_MS = 450;
+const OCR_MAX = 2400; // langste zijde van een foto voor de tekstlezer // zo lang blijft een kader staan nadat de code uit beeld is
 const OK_TONE = [1568];
 const DUP_TONE = [440, 440];
 
@@ -59,9 +61,10 @@ export function ScannerScreen() {
   const [torch, setTorch] = useState(false);
   const [caps, setCaps] = useState({});
   const [zoom, setZoom] = useState(1);
-  const [picked, setPicked] = useState(null); // gelezen tekst om na te kijken
-  const [closeStill, setCloseStill] = useState(0); // telt op = stilstaand beeld weg, terug naar de camera
-  const [textReq, setTextReq] = useState(0); // telt op = beeld vastzetten en tekst lezen
+  const [picked, setPicked] = useState(null); // tekstvenster: { text, line } (leeg = zelf typen of scannen)
+  const [closeStill, setCloseStill] = useState(0); // telt op = foto weg, terug naar de camera
+  const [photo, setPhoto] = useState(null); // gekozen foto om te lezen (enkel in het geheugen)
+  const photoInput = useRef(null);
   const state = useRef({});
   state.current = { series, list, p };
 
@@ -150,12 +153,14 @@ export function ScannerScreen() {
         <button type="button" class=${series ? 'on' : ''} aria-pressed=${series}
           onClick=${() => { setSeries(true); setPending(null); setLast(null); }}>Reeks${list.length ? ' · ' + list.length : ''}</button>
       </div>
-      <button type="button" class="codes-textbtn" aria-label="Tekst lezen" onPointerDown=${warmUp} onClick=${() => setTextReq((n) => n + 1)}>
+      <button type="button" class="codes-textbtn" aria-label="Tekst" onClick=${() => setPicked({ text: '' })}>
         <${Icon} name="textscan" size=${22} /><span>Tekst</span></button>
+      <input ref=${photoInput} type="file" accept="image/*" capture="environment" hidden
+        onChange=${(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) setPhoto({ file: f, at: Date.now() }); }} />
     </div>
 
     <${CodeCamera} mode=${series} formats=${formats} auto=${p.bcAuto} torch=${torch} zoom=${zoom} onCaps=${setCaps}
-      codes=${codes} onCodes=${setCodes} onTake=${take} flash=${flash?.kind} onText=${setPicked} closeStill=${closeStill} textReq=${textReq}
+      codes=${codes} onCodes=${setCodes} onTake=${take} flash=${flash?.kind} onText=${setPicked} closeStill=${closeStill} photo=${photo}
       zoomButton=${caps.zoom && html`<button type="button" class="codes-zoom" aria-label="Zoom"
         onClick=${(e) => { e.stopPropagation(); setZoom(nextZoom(zoom, caps.zoom)); }}>${zoom}×</button>`} />
 
@@ -168,21 +173,33 @@ export function ScannerScreen() {
         : html`<${StatusBanner} tone="gray" icon="barcode" title="Klaar om te scannen"
             text=${p.bcAuto ? 'Richt op een code.' : 'Tik op een code om ze te kopiëren.'} />`}
     </div>
-    ${picked != null && html`<${TextDialog} text=${picked} series=${series} onTake=${takeText} onDismiss=${() => setPicked(null)} />`}
+    ${picked && html`<${TextDialog} key=${picked.text + '|' + (picked.line ?? '')} init=${picked} series=${series} onTake=${takeText}
+      onDismiss=${() => setPicked(null)}
+      onPhoto=${() => { warmUp(); setPicked(null); photoInput.current?.click(); }} />`}
   </div>`;
 }
 
-/** Gelezen tekst nakijken (bv. O of 0, I of 1) en dan kopiëren of in de reeks zetten. */
-function TextDialog({ text, series, onTake, onDismiss }) {
-  const [value, setValue] = useState(text);
+/**
+ * Tekst nemen: typen, plakken, de tekstscan van het toestel gebruiken (menu van het vak), of een foto laten lezen.
+ * Komt de tekst van een foto, dan kan je ze nakijken (O of 0, I of 1) of de hele regel nemen.
+ */
+function TextDialog({ init, series, onTake, onDismiss, onPhoto }) {
+  const [value, setValue] = useState(init.text);
+  const fromPhoto = !!init.text;
+  const line = init.line && init.line !== init.text ? init.line : null;
   return html`<${Dialog} onDismiss=${onDismiss} sticky>
     <div class="dialog-body">
-      <div class="card-title">Gelezen tekst</div>
-      <input class="codes-edit mono-in" type="text" value=${value} aria-label="Gelezen tekst"
+      <div class="card-title">${fromPhoto ? 'Gelezen tekst' : 'Tekst'}</div>
+      <input class="codes-edit mono-in" type="text" value=${value} aria-label="Tekst" placeholder="Typ of scan tekst"
         autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
         onInput=${(e) => setValue(e.currentTarget.value)}
-        onKeyDown=${(e) => { if (e.key === 'Enter') onTake(value); }} />
-      <p class="small faint">Kijk het na en pas aan waar nodig.</p>
+        onKeyDown=${(e) => { if (e.key === 'Enter' && value.trim()) onTake(value); }} />
+      ${line && html`<div class="chip-row tight wrap">
+        <${FilterChip} selected=${value === init.text} onClick=${() => setValue(init.text)}>Woord<//>
+        <${FilterChip} selected=${value === line} onClick=${() => setValue(line)}>Hele regel<//>
+      </div>`}
+      <p class="small faint">${fromPhoto ? 'Kijk het na en pas aan waar nodig.' : 'Tip: tik in het vak en kies Tekst scannen.'}</p>
+      <${Button} icon="camera_alt" onClick=${onPhoto}>${fromPhoto ? 'Andere foto…' : 'Foto lezen…'}<//>
     </div>
     <${DialogButtons}>
       <${Button} onClick=${onDismiss}>Annuleren<//>
@@ -226,7 +243,7 @@ function SeriesCard({ list, onRemove, onCopyOne, onCopyAll, onClear, join }) {
  * Camerabeeld met een kader rond elke code. Tik op een kader = die code nemen; tik ergens in het beeld als er
  * maar één code is = die nemen. [auto]: neemt zelf de code als er precies één in beeld is (één keer per keer in beeld).
  */
-function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, onTake, flash, zoomButton, onText, closeStill, textReq }) {
+function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, onTake, flash, zoomButton, onText, closeStill, photo }) {
   const video = useRef(null);
   const tracks = useRef([]);
   const trackRef = useRef(null);
@@ -348,29 +365,52 @@ function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, 
     if (t?.getCapabilities?.()?.zoom) t.applyConstraints({ advanced: [{ zoom }] }).catch(() => {});
   }, [zoom]);
 
-  // ---- tekst lezen
-  // Het beeld zoals je het ziet vastzetten (canvas in het geheugen), dan op het toestel lezen.
-  const grabText = async () => {
-    const v = video.current;
-    const view = v && v.readyState >= 2 ? viewOf(v) : null;
-    if (!view) return;
-    const { crop, s } = view;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(crop.w); canvas.height = Math.round(crop.h);
-    canvas.getContext('2d').drawImage(v, crop.x, crop.y, crop.w, crop.h, 0, 0, canvas.width, canvas.height);
+  // ---- foto lezen
+  // De foto (volle resolutie, enkel in het geheugen) tonen en op het toestel lezen; de woorden krijgen een kader.
+  const stillRef = useRef(null);
+  const readPhoto = async (file) => {
     const id = Date.now();
+    const url = URL.createObjectURL(file);
     tracks.current = [];
     onCodes([]);
-    setStill({ id, url: canvas.toDataURL('image/jpeg', 0.85), busy: true, words: [] });
+    setStill({ id, url, busy: true, words: [] });
     try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      // Grote foto's verkleinen: sneller, en scherp genoeg voor een label (getest tot 12 MP).
+      const sc = Math.min(1, OCR_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.naturalWidth * sc); canvas.height = Math.round(img.naturalHeight * sc);
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       const words = await readText(canvas);
-      setStill((st) => (st?.id === id ? { ...st, busy: false, words: words.map((w) => ({ ...w, x: w.x * s, y: w.y * s, w: w.w * s, h: w.h * s })) } : st));
+      setStill((st) => (st?.id === id ? { ...st, busy: false, iw: canvas.width, ih: canvas.height, words } : st));
     } catch {
       setStill((st) => (st?.id === id ? { ...st, busy: false, failed: true } : st));
     }
   };
+  useEffect(() => { if (photo) readPhoto(photo.file); }, [photo]);
   useEffect(() => { if (closeStill) setStill(null); }, [closeStill]);
-  useEffect(() => { if (textReq) grabText(); }, [textReq]);
+  // Foto uit het geheugen halen zodra ze niet meer getoond wordt.
+  useEffect(() => () => { if (still?.url) URL.revokeObjectURL(still.url); }, [still?.url]);
+  // Waar komt de foto in het vak: ingezoomd op het stuk met tekst (groter om op te tikken), anders heel de foto.
+  const fit = (() => {
+    const el = stillRef.current;
+    if (!still?.iw || !el) return null;
+    const ew = el.clientWidth, eh = el.clientHeight;
+    let r = { x: 0, y: 0, w: still.iw, h: still.ih };
+    if (still.words.length) {
+      const x1 = Math.min(...still.words.map((w) => w.x)), y1 = Math.min(...still.words.map((w) => w.y));
+      const x2 = Math.max(...still.words.map((w) => w.x + w.w)), y2 = Math.max(...still.words.map((w) => w.y + w.h));
+      const m = Math.max(x2 - x1, y2 - y1) * 0.12;
+      const x = Math.max(0, x1 - m), y = Math.max(0, y1 - m);
+      r = { x, y, w: Math.min(still.iw, x2 + m) - x, h: Math.min(still.ih, y2 + m) - y };
+    }
+    const s = Math.min(ew / r.w, eh / r.h);
+    return { s, ox: (ew - r.w * s) / 2 - r.x * s, oy: (eh - r.h * s) / 2 - r.y * s, iw: still.iw * s, ih: still.ih * s };
+  })();
 
   const pick = (id) => {
     const t = tracks.current.find((x) => x.id === id);
@@ -393,11 +433,15 @@ function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, 
   const multi = codes.length > 1;
   return html`<div class=${'scanner codes-cam' + (flash ? ' flash-' + flash : '')} onClick=${still ? null : tapView}>
     <video ref=${video} playsinline muted autoplay></video>
-    ${still && html`<div class="codes-still" onClick=${(e) => e.stopPropagation()}>
-      <img src=${still.url} alt="" />
-      ${still.words.map((w, i) => html`<button type="button" key=${i} class=${'codes-word' + (w.likely ? ' likely' : '')}
-        style=${`left:${w.x - 4}px;top:${w.y + w.h / 2 - Math.max(w.h + 8, 32) / 2}px;width:${w.w + 8}px;height:${Math.max(w.h + 8, 32)}px`}
-        aria-label=${'Kiezen: ' + w.text} onClick=${() => onText(w.text)}></button>`)}
+    ${still && html`<div class="codes-still" ref=${stillRef} onClick=${(e) => e.stopPropagation()}>
+      <img src=${still.url} alt="" class=${fit ? 'placed' : ''}
+        style=${fit ? `left:${fit.ox}px;top:${fit.oy}px;width:${fit.iw}px;height:${fit.ih}px` : null} />
+      ${fit && still.words.map((w, i) => {
+        const x = fit.ox + w.x * fit.s, y = fit.oy + w.y * fit.s, bw = w.w * fit.s, bh = w.h * fit.s, h = Math.max(bh + 6, 28);
+        return html`<button type="button" key=${i} class=${'codes-word' + (w.likely ? ' likely' : '')}
+          style=${`left:${x - 4}px;top:${y + bh / 2 - h / 2}px;width:${bw + 8}px;height:${h}px`}
+          aria-label=${'Kiezen: ' + w.text} onClick=${() => onText({ text: w.text, line: w.line })}></button>`;
+      })}
       ${still.busy ? html`<div class="codes-busy"><span class="spinner"></span>Tekst lezen…</div>`
         : html`<div class="codes-hint">${still.failed ? 'Tekst lezen lukte niet' : still.words.length ? 'Tik op het nummer' : 'Geen tekst gevonden'}</div>`}
       <button type="button" class="codes-close" aria-label="Terug naar de camera" onClick=${() => setStill(null)}><${Icon} name="i_close" size=${22} /></button>
