@@ -40,7 +40,53 @@ async function worker() {
 /** Alvast laden (bv. als je op Tekst tikt), zodat het lezen daarna sneller gaat. */
 export function warmUp() { worker().catch(() => {}); }
 
-/** Geeft de woorden met hun plaats in [canvas]: [{ text, line, x, y, w, h, likely }] ([line] = de hele regel). */
+// Snelle proef op klein formaat om te zien hoe de tekst staat (rechtop, gedraaid of ondersteboven).
+const QUICK = 1000;
+const GOOD = 15; // zoveel goed gelezen tekens = juiste draaiing gevonden
+
+/** [img] verkleind tot [max] en [rot] graden gedraaid (rechtsom) op een canvas. */
+function draw(img, max, rot) {
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const sc = Math.min(1, max / Math.max(iw, ih));
+  const w = Math.round(iw * sc), h = Math.round(ih * sc);
+  const side = rot % 180 !== 0;
+  const c = document.createElement('canvas');
+  c.width = side ? h : w; c.height = side ? w : h;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate((rot * Math.PI) / 180);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  return c;
+}
+
+/** Hoeveel tekens Tesseract met zekerheid las: hoog = de tekst staat in deze draaiing goed. */
+function score(words) {
+  return words.reduce((n, w) => n + (w.conf >= 60 ? w.text.length : 0), 0);
+}
+
+/**
+ * Een foto lezen. Ligt de tekst gedraaid (label zijdelings of ondersteboven gefotografeerd), dan wordt de foto
+ * eerst rechtgezet; Tesseract leest enkel rechtopstaande tekst.
+ * Geeft { canvas, words }: [canvas] = de foto zoals gelezen (rechtgezet, max [max] px), woorden met hun plaats daarop.
+ */
+export async function readImage(img, max) {
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const small = Math.max(iw, ih) <= QUICK;
+  let best = null;
+  for (const rot of [0, 90, 270, 180]) {
+    const canvas = draw(img, QUICK, rot);
+    const words = await readText(canvas);
+    const s = score(words);
+    if (!best || s > best.s) best = { rot, s, canvas, words };
+    if (s >= GOOD) break;
+  }
+  if (small) return { canvas: best.canvas, words: best.words, rot: best.rot };
+  const canvas = draw(img, max, best.rot);
+  return { canvas, words: await readText(canvas), rot: best.rot };
+}
+
+/** Geeft de woorden met hun plaats in [canvas]: [{ text, line, x, y, w, h, conf, likely }] ([line] = de hele regel). */
 export async function readText(canvas) {
   const w = await worker();
   const { data } = await w.recognize(canvas, {}, { blocks: true, text: false });
@@ -55,7 +101,7 @@ export async function readText(canvas) {
           const { x0, y0, x1, y1 } = wd.bbox;
           // Waarschijnlijk een nummer: cijfers erin (en geen gewoon woord).
           const likely = /\d/.test(text) && text.length >= 4;
-          words.push({ text, line, x: x0, y: y0, w: x1 - x0, h: y1 - y0, likely });
+          words.push({ text, line, x: x0, y: y0, w: x1 - x0, h: y1 - y0, conf: wd.confidence, likely });
         }
       }
     }
