@@ -161,6 +161,7 @@ export function ScannerScreen() {
 
     <${CodeCamera} mode=${series} formats=${formats} auto=${p.bcAuto} torch=${torch} zoom=${zoom} onCaps=${setCaps}
       codes=${codes} onCodes=${setCodes} onTake=${take} flash=${flash?.kind} onText=${setPicked} closeStill=${closeStill} photo=${photo}
+      hold=${!!picked}
       zoomButton=${caps.zoom && html`<button type="button" class="codes-zoom" aria-label="Zoom"
         onClick=${(e) => { e.stopPropagation(); setZoom(nextZoom(zoom, caps.zoom)); }}>${zoom}×</button>`} />
 
@@ -198,7 +199,7 @@ function TextDialog({ init, series, onTake, onDismiss, onPhoto }) {
         <${FilterChip} selected=${value === init.text} onClick=${() => setValue(init.text)}>Woord<//>
         <${FilterChip} selected=${value === line} onClick=${() => setValue(line)}>Hele regel<//>
       </div>`}
-      <p class="small faint">${fromPhoto ? 'Kijk het na en pas aan waar nodig.' : 'Tip: tik in het vak en kies Tekst scannen.'}</p>
+      <p class="small faint">${fromPhoto ? 'Kijk het na en pas aan waar nodig.' : 'Tip: tik nog eens in het vak en kies Tekst scannen.'}</p>
       <${Button} icon="camera_alt" onClick=${onPhoto}>${fromPhoto ? 'Andere foto…' : 'Foto lezen…'}<//>
     </div>
     <${DialogButtons}>
@@ -243,18 +244,20 @@ function SeriesCard({ list, onRemove, onCopyOne, onCopyAll, onClear, join }) {
  * Camerabeeld met een kader rond elke code. Tik op een kader = die code nemen; tik ergens in het beeld als er
  * maar één code is = die nemen. [auto]: neemt zelf de code als er precies één in beeld is (één keer per keer in beeld).
  */
-function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, onTake, flash, zoomButton, onText, closeStill, photo }) {
+function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, onTake, flash, zoomButton, onText, closeStill, photo, hold }) {
   const video = useRef(null);
   const tracks = useRef([]);
   const trackRef = useRef(null);
   const opts = useRef({});
   // Stilstaand beeld om tekst te lezen: { url, busy, words, failed }. Enkel in het geheugen.
   const [still, setStill] = useState(null);
-  opts.current = { formats, auto, onCodes, onTake, paused: !!still };
+  opts.current = { formats, auto, onCodes, onTake, paused: !!still, torch, zoom };
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
 
+  // [hold]: het tekstvak is open. Camera dan loslaten, zodat de tekstscan van het toestel ze kan gebruiken.
   useEffect(() => {
+    if (hold) return undefined;
     let stopped = false;
     let stream;
     let timer;
@@ -276,6 +279,10 @@ function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, 
         const c = track.getCapabilities?.() ?? {};
         if (c.focusMode?.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
         onCaps({ torch: !!c.torch, zoom: c.zoom && c.zoom.max >= 2 ? { min: c.zoom.min, max: c.zoom.max } : null });
+        // Na een herstart (tekstvak dicht, terug in de app): zaklamp en zoom zoals ze stonden.
+        const o0 = opts.current;
+        if (c.torch && o0.torch) track.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {});
+        if (c.zoom && o0.zoom !== 1) track.applyConstraints({ advanced: [{ zoom: o0.zoom }] }).catch(() => {});
         const reader = await makeCodeReader();
         const tick = async () => {
           if (stopped) return;
@@ -341,7 +348,7 @@ function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, 
       tracks.current = [];
       onCodes([]);
     };
-  }, [attempt]);
+  }, [attempt, hold]);
 
   // Andere manier gekozen (Enkel/Reeks): wat in beeld staat, mag opnieuw genomen worden.
   useEffect(() => {
