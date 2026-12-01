@@ -12,7 +12,7 @@ import { Icon } from '../icons.js';
 import { go } from '../router.js';
 import { tones } from '../scanner.js';
 import { makeCodeReader } from '../barcodes.js';
-import { readText, warmUp, stopOcr } from '../ocr.js';
+import { readImage, warmUp, stopOcr } from '../ocr.js';
 
 const KEEP_MS = 450;
 const OCR_MAX = 2400; // langste zijde van een foto voor de tekstlezer // zo lang blijft een kader staan nadat de code uit beeld is
@@ -385,15 +385,15 @@ function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, 
       const img = new Image();
       img.src = url;
       await img.decode();
-      // Grote foto's verkleinen: sneller, en scherp genoeg voor een label (getest tot 12 MP).
-      const sc = Math.min(1, OCR_MAX / Math.max(img.naturalWidth, img.naturalHeight));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.naturalWidth * sc); canvas.height = Math.round(img.naturalHeight * sc);
-      const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const words = await readText(canvas);
-      setStill((st) => (st?.id === id ? { ...st, busy: false, iw: canvas.width, ih: canvas.height, words } : st));
+      // Grote foto's verkleinen (sneller, en scherp genoeg voor een label) en rechtzetten als de tekst gedraaid ligt.
+      const { canvas, words } = await readImage(img, OCR_MAX);
+      // Tonen wat gelezen werd (rechtgezet), zodat de kaders juist op de tekst liggen.
+      const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.9));
+      const shown = blob ? URL.createObjectURL(blob) : url;
+      setStill((st) => {
+        if (st?.id !== id) { if (shown !== url) URL.revokeObjectURL(shown); return st; }
+        return { ...st, url: shown, busy: false, iw: canvas.width, ih: canvas.height, words };
+      });
     } catch {
       setStill((st) => (st?.id === id ? { ...st, busy: false, failed: true } : st));
     }
@@ -402,21 +402,13 @@ function CodeCamera({ mode, formats, auto, torch, zoom, onCaps, codes, onCodes, 
   useEffect(() => { if (closeStill) setStill(null); }, [closeStill]);
   // Foto uit het geheugen halen zodra ze niet meer getoond wordt.
   useEffect(() => () => { if (still?.url) URL.revokeObjectURL(still.url); }, [still?.url]);
-  // Waar komt de foto in het vak: ingezoomd op het stuk met tekst (groter om op te tikken), anders heel de foto.
+  // Waar komt de foto in het vak: heel de foto, zo groot mogelijk.
   const fit = (() => {
     const el = stillRef.current;
     if (!still?.iw || !el) return null;
     const ew = el.clientWidth, eh = el.clientHeight;
-    let r = { x: 0, y: 0, w: still.iw, h: still.ih };
-    if (still.words.length) {
-      const x1 = Math.min(...still.words.map((w) => w.x)), y1 = Math.min(...still.words.map((w) => w.y));
-      const x2 = Math.max(...still.words.map((w) => w.x + w.w)), y2 = Math.max(...still.words.map((w) => w.y + w.h));
-      const m = Math.max(x2 - x1, y2 - y1) * 0.12;
-      const x = Math.max(0, x1 - m), y = Math.max(0, y1 - m);
-      r = { x, y, w: Math.min(still.iw, x2 + m) - x, h: Math.min(still.ih, y2 + m) - y };
-    }
-    const s = Math.min(ew / r.w, eh / r.h);
-    return { s, ox: (ew - r.w * s) / 2 - r.x * s, oy: (eh - r.h * s) / 2 - r.y * s, iw: still.iw * s, ih: still.ih * s };
+    const s = Math.min(ew / still.iw, eh / still.ih);
+    return { s, ox: (ew - still.iw * s) / 2, oy: (eh - still.ih * s) / 2, iw: still.iw * s, ih: still.ih * s };
   })();
 
   const pick = (id) => {
