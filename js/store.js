@@ -147,6 +147,8 @@ export function normalize(raw) {
     // Projecten: integratie per klant (sinds 1.28) en hun regels (toestellen, VLAN's, patchlatten, frequenties), ook met deletedAt.
     clients: (raw?.clients ?? []).filter((x) => x?.id != null).map(normClient),
     clientRows: (raw?.clientRows ?? []).filter((x) => x?.id != null && x.clientId != null).map(normRow),
+    // Geschiedenis van de Scanner (sinds 1.42), ook met deletedAt.
+    scans: (raw?.scans ?? []).filter((x) => x?.id != null).map(normScan),
     // Volgorde van de tegels op het keuzescherm (sinds 1.34); leeg = standaardvolgorde.
     moduleOrder: [...new Set((Array.isArray(raw?.moduleOrder) ? raw.moduleOrder : []).map(String).filter((k) => MODULE_KEYS.includes(k)))],
   };
@@ -258,6 +260,19 @@ const DEVICE_SEED = [...SIZES.map((x) => seedTv(1, 'qm', ...x)), ...SIZES.map((x
 const SEED_V = 2;
 
 export const liveDevices = (d) => d.devices.filter((x) => !x.deletedAt);
+
+/** Een scan in de geschiedenis van de Scanner (sinds 1.42): code, eigen beschrijving, al gekopieerd of niet. */
+export function normScan(x) {
+  const now = Date.now();
+  const createdAt = time(x.createdAt, now);
+  return {
+    id: String(x.id), text: String(x.text ?? '').slice(0, 500), note: String(x.note ?? '').slice(0, 500), copied: !!x.copied,
+    time: time(x.time, createdAt), createdAt, updatedAt: time(x.updatedAt, createdAt),
+    ...(x.deletedAt ? { deletedAt: +x.deletedAt } : {}),
+  };
+}
+export const liveScans = (d) => d.scans.filter((x) => !x.deletedAt);
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 /** "Samsung QE55Q80D", of enkel het merk of type als het andere leeg is. */
 export const deviceName = (x) => [x.brand, x.model].filter((t) => t.trim()).join(' ') || 'Zonder naam';
 
@@ -429,6 +444,7 @@ export const store = {
       const projects = d.projects.filter((p) => !gone.has(p.id));
       const notes = d.notes.filter((n) => !gone.has(n.projectId) && !(n.deletedAt && n.deletedAt <= limit));
       const devices = d.devices.filter((x) => !(x.deletedAt && x.deletedAt <= limit));
+      const scans = d.scans.filter((x) => !(x.deletedAt && x.deletedAt <= limit));
       const sketches = d.sketches.filter((x) => !gone.has(x.projectId) && !(x.deletedAt && x.deletedAt <= limit));
       // Projecten (klanten) met hun regels, en losse verwijderde regels.
       const goneClients = new Set(d.clients.filter((c) => c.deletedAt && c.deletedAt <= limit).map((c) => c.id));
@@ -436,7 +452,8 @@ export const store = {
       const clientRows = d.clientRows.filter((x) => !goneClients.has(x.clientId) && !(x.deletedAt && x.deletedAt <= limit));
       if (keep.length === d.trash.length && projects.length === d.projects.length && notes.length === d.notes.length
         && devices.length === d.devices.length && sketches.length === d.sketches.length
-        && clients.length === d.clients.length && clientRows.length === d.clientRows.length) return null;
+        && clients.length === d.clients.length && clientRows.length === d.clientRows.length && scans.length === d.scans.length) return null;
+      d.scans = scans;
       d.clients = clients;
       d.clientRows = clientRows;
       d.sketches = sketches;
@@ -662,6 +679,70 @@ export const store = {
       const keep = d.devices.filter((x) => !x.deletedAt || (ids && !ids.includes(x.id)));
       if (keep.length === d.devices.length) return null;
       d.devices = keep;
+      return d;
+    });
+  },
+
+  // ---- geschiedenis van de Scanner
+
+  /**
+   * Een scan bijhouden. Dezelfde code vandaag al gescand: die regel komt bovenaan (beschrijving blijft), geen dubbel.
+   * Geeft de scan terug.
+   */
+  async addScan(text, { note = '', copied = false } = {}) {
+    const now = Date.now();
+    const t = String(text).trim();
+    if (!t) return null;
+    const old = data.scans.find((x) => !x.deletedAt && x.text === t && sameDay(x.time, now));
+    if (old) {
+      const next = normScan({ ...old, time: now, copied: copied || old.copied, note: note || old.note, updatedAt: now });
+      await this.update((d) => { d.scans = d.scans.map((x) => (x.id === old.id ? next : x)); return d; });
+      return next;
+    }
+    const x = normScan({ id: newId(), text: t, note, copied, time: now, createdAt: now, updatedAt: now });
+    await this.update((d) => { d.scans = [...d.scans, x]; return d; });
+    return x;
+  },
+
+  editScan(id, patch) {
+    return this.update((d) => {
+      const old = d.scans.find((x) => x.id === id);
+      if (!old) return null;
+      const next = normScan({ ...old, ...patch, updatedAt: Date.now() });
+      if (same(old, next, ['updatedAt'])) return null;
+      d.scans = d.scans.map((x) => (x.id === id ? next : x));
+      return d;
+    });
+  },
+
+  /** Als gekopieerd aanduiden (enkel wat nog niet gekopieerd was: zo min mogelijk schrijven). */
+  markScansCopied(ids) {
+    const set = new Set(ids);
+    const now = Date.now();
+    return this.update((d) => {
+      if (!d.scans.some((x) => set.has(x.id) && !x.copied)) return null;
+      d.scans = d.scans.map((x) => (set.has(x.id) && !x.copied ? { ...x, copied: true, updatedAt: now } : x));
+      return d;
+    });
+  },
+
+  /** Weg uit de geschiedenis (met deletedAt, zodat andere toestellen het ook zien; na 30 dagen helemaal weg). */
+  deleteScans(ids) {
+    const set = new Set(ids);
+    const now = Date.now();
+    return this.update((d) => {
+      if (!d.scans.some((x) => set.has(x.id) && !x.deletedAt)) return null;
+      d.scans = d.scans.map((x) => (set.has(x.id) && !x.deletedAt ? { ...x, deletedAt: now, updatedAt: now } : x));
+      return d;
+    });
+  },
+
+  restoreScans(ids) {
+    const set = new Set(ids);
+    const now = Date.now();
+    return this.update((d) => {
+      if (!d.scans.some((x) => set.has(x.id) && x.deletedAt)) return null;
+      d.scans = d.scans.map((x) => { if (!set.has(x.id) || !x.deletedAt) return x; const { deletedAt, ...rest } = x; return { ...rest, updatedAt: now }; }); // eslint-disable-line no-unused-vars
       return d;
     });
   },
@@ -910,7 +991,8 @@ export const store = {
     const keep = { ...(raw && !('projects' in raw) ? { projects: data.projects, notes: data.notes } : {}),
       ...(raw && !('devices' in raw) ? { devices: data.devices } : {}),
       ...(raw && !('sketches' in raw) ? { sketches: data.sketches } : {}),
-      ...(raw && !('clients' in raw) ? { clients: data.clients, clientRows: data.clientRows } : {}) };
+      ...(raw && !('clients' in raw) ? { clients: data.clients, clientRows: data.clientRows } : {}),
+      ...(raw && !('scans' in raw) ? { scans: data.scans } : {}) };
     data = normalize(raw ? { ...raw, ...keep } : raw);
     emit();
     sync(prev, data);
@@ -966,9 +1048,9 @@ function freshCode(d) {
 // ---- instellingen (klein, per toestel)
 
 const SETTINGS_KEY = 'voorraad-instellingen';
-const settingDefaults = { cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, projectsAt: 0, projectsFullAt: 0, notesAt: 0, notesFullAt: 0, devicesAt: 0, devicesFullAt: 0, sketchesAt: 0, sketchesFullAt: 0, clientsAt: 0, clientsFullAt: 0, clientRowsAt: 0, clientRowsFullAt: 0, routesV: 0, penSeen: false, sketchTool: null, photosCleared: false, cloudDirty: false, theme: 'SYSTEM', sort: 'NAME', swipeLearned: false, lastBackup: 0, scanSound: true, startAt: '/start', projectSort: 'RECENT', unit: 'mm', deviceSeed: 0,
+const settingDefaults = { cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, projectsAt: 0, projectsFullAt: 0, notesAt: 0, notesFullAt: 0, devicesAt: 0, devicesFullAt: 0, sketchesAt: 0, sketchesFullAt: 0, clientsAt: 0, clientsFullAt: 0, clientRowsAt: 0, clientRowsFullAt: 0, scansAt: 0, scansFullAt: 0, routesV: 0, penSeen: false, sketchTool: null, photosCleared: false, cloudDirty: false, theme: 'SYSTEM', sort: 'NAME', swipeLearned: false, lastBackup: 0, scanSound: true, startAt: '/start', projectSort: 'RECENT', unit: 'mm', deviceSeed: 0,
   // Scanner (1.39): automatisch nemen, geluid, trillen, reeks onder (LINE) of naast elkaar (TAB), welke soorten codes.
-  bcAuto: false, bcSound: true, bcVibrate: true, bcJoin: 'LINE', bcLinear: true, bcQr: true, bcMatrix: true };
+  bcAuto: false, bcHistory: true, bcSound: true, bcVibrate: true, bcJoin: 'LINE', bcLinear: true, bcQr: true, bcMatrix: true };
 
 function readSettings() {
   try { return { ...settingDefaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }

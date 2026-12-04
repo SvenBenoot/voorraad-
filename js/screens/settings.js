@@ -169,6 +169,10 @@ export function SettingsScreen() {
           <${Switch} checked=${p.bcAuto} label="Automatisch scannen" onChange=${(v) => prefs.set({ bcAuto: v })} />
         </div>
         <div class="setting-row">
+          <div><div class="card-title">Geschiedenis bijhouden</div><div class="small faint">Scans bewaren om later te kopiëren.</div></div>
+          <${Switch} checked=${p.bcHistory} label="Geschiedenis bijhouden" onChange=${(v) => prefs.set({ bcHistory: v })} />
+        </div>
+        <div class="setting-row">
           <div><div class="card-title">Geluid</div></div>
           <${Switch} checked=${p.bcSound} label="Geluid" onChange=${(v) => prefs.set({ bcSound: v })} />
         </div>
