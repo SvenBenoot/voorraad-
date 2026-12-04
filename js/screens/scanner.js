@@ -1,13 +1,15 @@
 // ---- Scanner
 // Los onderdeel: een barcode scannen en het nummer naar het klembord, om te plakken in Excel of waar dan ook.
 // Elke code in beeld krijgt een kader; tik op het kader om die code te nemen (handig als er meerdere boven elkaar staan).
-// Reeks = meerdere codes na elkaar, daarna alles in één keer kopiëren. Er wordt niets bewaard behalve de instellingen;
-// de reeks staat enkel in het geheugen en is weg als je het onderdeel verlaat.
+// Reeks = meerdere codes na elkaar, daarna alles in één keer kopiëren. De reeks zelf staat enkel in het geheugen.
+// Geschiedenis (1.42, uit te zetten in Instellingen): elke scan met een eigen beschrijving, per dag, om later te kopiëren.
+// Die wordt bewaard zoals de rest van de app (op het toestel en online), los van de andere onderdelen.
 // Tekst (1.40, herwerkt in 1.41): een vak om tekst te typen, te plakken of met de tekstscan van het toestel in te vullen,
 // of een foto laten lezen door de eigen lezer (op het toestel). De foto blijft enkel in het geheugen.
 import { html, useEffect, useRef, useState } from '../../lib/preact-htm.js';
-import { prefs } from '../store.js';
-import { usePrefs, BrandBar, IconButton, Button, FilterChip, StatusBanner, Dialog, DialogButtons, toast } from '../ui.js';
+import { store, liveScans } from '../store.js';
+import { usePrefs, useData, BrandBar, IconButton, Button, FilterChip, StatusBanner, Dialog, DialogButtons, ConfirmDialog, SearchField, SwipeRow,
+  toast, plural, fmtDate } from '../ui.js';
 import { Icon } from '../icons.js';
 import { go } from '../router.js';
 import { tones } from '../scanner.js';
@@ -50,23 +52,35 @@ function viewOf(video) {
   return { s, crop: { x: (vw - cw) / 2, y: (vh - ch) / 2, w: cw, h: ch } };
 }
 
+let lastTab = 'scan'; // tabblad onthouden zolang de app open is
+
 export function ScannerScreen() {
   const p = usePrefs();
+  const d = useData();
+  const [tab, setTabState] = useState(lastTab);
+  const setTab = (t) => { lastTab = t; setTabState(t); };
   const [series, setSeries] = useState(false);
-  const [list, setList] = useState([]); // de reeks: enkel in het geheugen
+  const [list, setList] = useState([]); // de reeks: [{ text, id }] (id = regel in de geschiedenis)
   const [codes, setCodes] = useState([]); // kaders in beeld
-  const [last, setLast] = useState(null); // { text, ok } laatste kopie (enkel)
+  const [last, setLast] = useState(null); // { text, id } laatste kopie (enkel)
   const [pending, setPending] = useState(null); // automatisch gevonden, maar kopiëren vraagt een tik
   const [flash, setFlash] = useState(null); // 'ok' | 'dup', even een gekleurde rand
   const [torch, setTorch] = useState(false);
   const [caps, setCaps] = useState({});
   const [zoom, setZoom] = useState(1);
   const [picked, setPicked] = useState(null); // tekstvenster: { text, line } (leeg = zelf typen of scannen)
+  const [editing, setEditing] = useState(null); // { id, focus } scan waarvan je de beschrijving wijzigt
   const [closeStill, setCloseStill] = useState(0); // telt op = foto weg, terug naar de camera
   const [photo, setPhoto] = useState(null); // gekozen foto om te lezen (enkel in het geheugen)
   const photoInput = useRef(null);
   const state = useRef({});
   state.current = { series, list, p };
+
+  const scans = liveScans(d);
+  const byId = new Map(scans.map((x) => [x.id, x]));
+  const todo = scans.filter((x) => !x.copied).length;
+  const showTabs = p.bcHistory || scans.length > 0;
+  const onHistory = showTabs && tab === 'history';
 
   const signal = (kind) => {
     const s = state.current.p;
@@ -75,46 +89,62 @@ export function ScannerScreen() {
     setFlash({ kind, at: Date.now() });
   };
 
+  // In de geschiedenis zetten (als die aan staat). Geeft de regel terug, of null.
+  const remember = (text, opts) => (state.current.p.bcHistory ? store.addScan(text, opts).catch(() => null) : Promise.resolve(null));
+  // Laatste kopie tonen en koppelen aan de regel in de geschiedenis (voor de beschrijving).
+  const showLast = (text, opts) => {
+    setPending(null);
+    setLast({ text });
+    remember(text, { copied: true, ...opts }).then((s) => s && setLast((l) => (l?.text === text ? { text, id: s.id } : l)));
+  };
+  // In de reeks zetten en koppelen aan de geschiedenis.
+  const addToList = (text, opts) => {
+    const item = { text, id: null };
+    setList((l) => [...l, item]);
+    remember(text, opts).then((s) => s && setList((l) => l.map((x) => (x === item ? { ...x, id: s.id } : x))));
+  };
+
   // Een code nemen: in Reeks toevoegen (of melden dat ze er al in zit), anders kopiëren.
   // [tap] = vanuit een tik (dan mag kopiëren altijd); automatisch kan kopiëren mislukken, dan vragen we een tik.
   const take = (track, tap) => {
     const { series: inSeries, list: cur } = state.current;
     if (inSeries) {
-      if (cur.includes(track.text)) { track.state = 'dup'; signal('dup'); return; }
+      if (cur.some((x) => x.text === track.text)) { track.state = 'dup'; signal('dup'); return; }
       track.state = 'ok';
-      setList([...cur, track.text]);
+      addToList(track.text);
       signal('ok');
       return;
     }
     track.state = 'ok';
     const run = copy(track.text);
-    if (tap) { setPending(null); setLast({ text: track.text }); signal('ok'); return; }
+    if (tap) { showLast(track.text); signal('ok'); return; }
     run.then((ok) => {
-      if (ok) { setPending(null); setLast({ text: track.text }); signal('ok'); }
-      else { track.state = null; track.held = true; setPending(track.text); tones(OK_TONE); }
+      if (ok) { showLast(track.text); signal('ok'); }
+      else {
+        track.state = null; track.held = true; setPending(track.text); tones(OK_TONE);
+        remember(track.text, { copied: false }); // al bewaren: ook als je niet tikt, staat hij in de geschiedenis
+      }
     });
   };
 
   const tapPending = () => {
     const text = pending;
     copy(text);
-    setPending(null);
-    setLast({ text });
+    showLast(text);
     signal('ok');
   };
 
-  // Gelezen tekst (eventueel aangepast) nemen: kopiëren, of in de reeks.
-  const takeText = (raw) => {
+  // Gelezen of getypte tekst (eventueel aangepast) nemen: kopiëren, of in de reeks.
+  const takeText = (raw, note = '') => {
     const text = raw.trim();
     if (!text) return;
     setPicked(null);
     if (series) {
-      if (list.includes(text)) { signal('dup'); toast('Al gescand'); return; }
-      setList([...list, text]);
+      if (list.some((x) => x.text === text)) { signal('dup'); toast('Al gescand'); return; }
+      addToList(text, { note });
     } else {
       copy(text);
-      setPending(null);
-      setLast({ text });
+      showLast(text, { note });
     }
     signal('ok');
     setCloseStill((n) => n + 1);
@@ -123,13 +153,25 @@ export function ScannerScreen() {
   useEffect(() => () => { stopOcr(); }, []);
 
   const copyAll = () => {
-    const text = list.join(p.bcJoin === 'TAB' ? '\t' : '\n');
-    copy(text).then((ok) => toast(ok ? `${list.length === 1 ? '1 code' : list.length + ' codes'} gekopieerd` : 'Kopiëren lukte niet'));
+    const text = list.map((x) => x.text).join(p.bcJoin === 'TAB' ? '\t' : '\n');
+    copy(text).then((ok) => {
+      toast(ok ? `${list.length === 1 ? '1 code' : list.length + ' codes'} gekopieerd` : 'Kopiëren lukte niet');
+      if (ok) store.markScansCopied(list.map((x) => x.id).filter(Boolean));
+    });
   };
+  const copyOne = (x) => copy(x.text).then((ok) => {
+    toast(ok ? 'Gekopieerd' : 'Kopiëren lukte niet');
+    if (ok && x.id) store.markScansCopied([x.id]);
+  });
   const clearAll = () => {
     const keep = list;
     setList([]);
     toast('Reeks gewist', { label: 'Ongedaan maken', onClick: () => setList(keep) });
+  };
+  // Code aangepast in het venster: ook in de reeks en bij de laatste kopie.
+  const saved = (id, text) => {
+    setList((l) => l.map((x) => (x.id === id ? { ...x, text } : x)));
+    setLast((l) => (l?.id === id ? { ...l, text } : l));
   };
 
   // Kader-kleur kort laten zien.
@@ -140,13 +182,25 @@ export function ScannerScreen() {
   }, [flash]);
 
   const formats = { linear: p.bcLinear, qr: p.bcQr, matrix: p.bcMatrix };
+  const lastScan = last?.id ? byId.get(last.id) : null;
+  const noteBtn = (id, note) => p.bcHistory && id && html`<${Button} cls="codes-notebtn" icon="i_edit"
+    onClick=${(e) => { e.stopPropagation(); setEditing({ id, focus: 'note' }); }}>${note ? 'Wijzigen' : 'Beschrijving'}<//>`;
 
-  return html`<div class="screen scr-codes">
+  return html`<div class=${'screen scr-codes' + (onHistory ? ' on-hist' : '')}>
     <${BrandBar} title="Scanner">
-      ${caps.torch && html`<${IconButton} icon=${torch ? 'i_flash_on' : 'i_flash_off'} label=${torch ? 'Zaklamp uit' : 'Zaklamp aan'}
+      ${!onHistory && caps.torch && html`<${IconButton} icon=${torch ? 'i_flash_on' : 'i_flash_off'} label=${torch ? 'Zaklamp uit' : 'Zaklamp aan'}
         cls=${torch ? 'accent' : ''} onClick=${() => setTorch(!torch)} />`}
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
     <//>
+    ${showTabs && html`<div class="codes-tabs">
+      <div class="seg proj-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected=${!onHistory} class=${!onHistory ? 'on' : ''} onClick=${() => setTab('scan')}>Scannen</button>
+        <button type="button" role="tab" aria-selected=${onHistory} class=${onHistory ? 'on' : ''} onClick=${() => setTab('history')}>
+          Geschiedenis${todo > 0 && html`<b class="tab-n" title="Nog niet gekopieerd">${todo}</b>`}</button>
+      </div>
+    </div>`}
+
+    ${onHistory ? html`<${HistoryView} scans=${scans} join=${p.bcJoin} onEdit=${(id) => setEditing({ id })} />` : html`
     <div class="codes-top">
       <div class="seg" role="group" aria-label="Manier van scannen">
         <button type="button" class=${!series ? 'on' : ''} aria-pressed=${!series} onClick=${() => { setSeries(false); setPending(null); }}>Enkel</button>
@@ -161,22 +215,27 @@ export function ScannerScreen() {
 
     <${CodeCamera} mode=${series} formats=${formats} auto=${p.bcAuto} torch=${torch} zoom=${zoom} onCaps=${setCaps}
       codes=${codes} onCodes=${setCodes} onTake=${take} flash=${flash?.kind} onText=${setPicked} closeStill=${closeStill} photo=${photo}
-      hold=${!!picked}
+      hold=${!!picked || !!editing}
       zoomButton=${caps.zoom && html`<button type="button" class="codes-zoom" aria-label="Zoom"
         onClick=${(e) => { e.stopPropagation(); setZoom(nextZoom(zoom, caps.zoom)); }}>${zoom}×</button>`} />
 
     <div class="codes-bottom">
-      ${series ? html`<${SeriesCard} list=${list} onRemove=${(i) => setList(list.filter((_, j) => j !== i))}
-          onCopyOne=${(t) => copy(t).then((ok) => ok && toast('Gekopieerd'))} onCopyAll=${copyAll} onClear=${clearAll} join=${p.bcJoin} />`
+      ${series ? html`<${SeriesCard} list=${list} byId=${byId} onRemove=${(i) => setList(list.filter((_, j) => j !== i))}
+          onCopyOne=${copyOne} onCopyAll=${copyAll} onClear=${clearAll} join=${p.bcJoin}
+          onEdit=${p.bcHistory ? (id) => setEditing({ id, focus: 'note' }) : null} />`
         : pending ? html`<${StatusBanner} tone="blue" icon="i_copy" title="Tik om te kopiëren" text=${html`<span class="mono codes-num">${pending}</span>`}
             onClick=${tapPending} trailing=${html`<${Button} kind="primary" onClick=${(e) => { e.stopPropagation(); tapPending(); }}>Kopiëren<//>`} />`
-        : last ? html`<${StatusBanner} tone="green" icon="i_check_circle" title="Gekopieerd" text=${html`<span class="mono codes-num">${last.text}</span>`} />`
+        : last ? html`<${StatusBanner} tone="green" icon="i_check_circle" title="Gekopieerd"
+            text=${html`<span class="mono codes-num">${last.text}</span>${lastScan?.note && html`<span class="codes-note">${lastScan.note}</span>`}`}
+            trailing=${noteBtn(last.id, lastScan?.note)} />`
         : html`<${StatusBanner} tone="gray" icon="barcode" title="Klaar om te scannen"
             text=${p.bcAuto ? 'Richt op een code.' : 'Tik op een code om ze te kopiëren.'} />`}
-    </div>
-    ${picked && html`<${TextDialog} key=${picked.text + '|' + (picked.line ?? '')} init=${picked} series=${series} onTake=${takeText}
-      onDismiss=${() => setPicked(null)}
+    </div>`}
+    ${picked && html`<${TextDialog} key=${picked.text + '|' + (picked.line ?? '')} init=${picked} series=${series} withNote=${p.bcHistory}
+      onTake=${takeText} onDismiss=${() => setPicked(null)}
       onPhoto=${() => { warmUp(); setPicked(null); photoInput.current?.click(); }} />`}
+    ${editing && byId.get(editing.id) && html`<${ScanDialog} key=${editing.id} scan=${byId.get(editing.id)} focus=${editing.focus}
+      onSaved=${saved} onDismiss=${() => setEditing(null)} />`}
   </div>`;
 }
 
@@ -184,29 +243,168 @@ export function ScannerScreen() {
  * Tekst nemen: typen, plakken, de tekstscan van het toestel gebruiken (menu van het vak), of een foto laten lezen.
  * Komt de tekst van een foto, dan kan je ze nakijken (O of 0, I of 1) of de hele regel nemen.
  */
-function TextDialog({ init, series, onTake, onDismiss, onPhoto }) {
+function TextDialog({ init, series, withNote, onTake, onDismiss, onPhoto }) {
   const [value, setValue] = useState(init.text);
+  const [note, setNote] = useState('');
   const fromPhoto = !!init.text;
   const line = init.line && init.line !== init.text ? init.line : null;
+  const ok = () => { if (value.trim()) onTake(value, note.trim()); };
   return html`<${Dialog} onDismiss=${onDismiss} sticky>
     <div class="dialog-body">
       <div class="card-title">${fromPhoto ? 'Gelezen tekst' : 'Tekst'}</div>
       <input class="codes-edit mono-in" type="text" value=${value} aria-label="Tekst" placeholder="Typ of scan tekst"
         autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
         onInput=${(e) => setValue(e.currentTarget.value)}
-        onKeyDown=${(e) => { if (e.key === 'Enter' && value.trim()) onTake(value); }} />
+        onKeyDown=${(e) => { if (e.key === 'Enter') ok(); }} />
       ${line && html`<div class="chip-row tight wrap">
         <${FilterChip} selected=${value === init.text} onClick=${() => setValue(init.text)}>Woord<//>
         <${FilterChip} selected=${value === line} onClick=${() => setValue(line)}>Hele regel<//>
       </div>`}
       <p class="small faint">${fromPhoto ? 'Kijk het na en pas aan waar nodig.' : 'Tip: tik nog eens in het vak en kies Tekst scannen.'}</p>
+      ${withNote && html`<input class="codes-edit" type="text" value=${note} aria-label="Beschrijving" placeholder="Beschrijving (niet verplicht)"
+        enterkeyhint="done" onInput=${(e) => setNote(e.currentTarget.value)} onKeyDown=${(e) => { if (e.key === 'Enter') ok(); }} />`}
       <${Button} icon="camera_alt" onClick=${onPhoto}>${fromPhoto ? 'Andere foto…' : 'Foto lezen…'}<//>
     </div>
     <${DialogButtons}>
       <${Button} onClick=${onDismiss}>Annuleren<//>
-      <${Button} kind="primary" icon=${series ? 'i_add' : 'i_copy'} disabled=${!value.trim()} onClick=${() => onTake(value)}>${series ? 'Toevoegen' : 'Kopiëren'}<//>
+      <${Button} kind="primary" icon=${series ? 'i_add' : 'i_copy'} disabled=${!value.trim()} onClick=${ok}>${series ? 'Toevoegen' : 'Kopiëren'}<//>
     <//>
   <//>`;
+}
+
+/** Een scan uit de geschiedenis: beschrijving (en zo nodig de code) aanpassen. */
+function ScanDialog({ scan, focus, onSaved, onDismiss }) {
+  const [text, setText] = useState(scan.text);
+  const [note, setNote] = useState(scan.note);
+  const noteRef = useRef(null);
+  useEffect(() => { if (focus === 'note') noteRef.current?.focus(); }, []);
+  const save = () => {
+    const t = text.trim();
+    if (!t) return;
+    store.editScan(scan.id, { text: t, note: note.trim() });
+    onSaved?.(scan.id, t);
+    onDismiss();
+  };
+  const enter = (e) => { if (e.key === 'Enter') save(); };
+  return html`<${Dialog} onDismiss=${onDismiss} sticky>
+    <div class="dialog-body">
+      <div class="card-title">Scan</div>
+      <label class="field"><span class="field-label">Code</span>
+        <input class="codes-edit mono-in" type="text" value=${text} autocomplete="off" autocorrect="off" autocapitalize="characters"
+          spellcheck="false" enterkeyhint="done" onInput=${(e) => setText(e.currentTarget.value)} onKeyDown=${enter} /></label>
+      <label class="field"><span class="field-label">Beschrijving</span>
+        <input ref=${noteRef} class="codes-edit" type="text" value=${note} placeholder="Bv. beamer zaal 2" enterkeyhint="done"
+          onInput=${(e) => setNote(e.currentTarget.value)} onKeyDown=${enter} /></label>
+      <p class="small faint">${fmtDate(scan.time)}</p>
+    </div>
+    <${DialogButtons}>
+      <${Button} onClick=${onDismiss}>Annuleren<//>
+      <${Button} kind="primary" disabled=${!text.trim()} onClick=${save}>Bewaren<//>
+    <//>
+  <//>`;
+}
+
+/** Naam van een dag: Vandaag, Gisteren, anders de datum. */
+function dayLabel(t) {
+  const d = new Date(t);
+  const today = new Date();
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === today.toDateString()) return 'Vandaag';
+  if (d.toDateString() === y.toDateString()) return 'Gisteren';
+  const s = d.toLocaleDateString('nl-BE', { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+const hhmm = (t) => new Date(t).toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Geschiedenis: alles wat je scande, per dag. Tik = kopiëren; per dag alles in één keer kopiëren.
+ * Een blauwe stip = nog niet gekopieerd (bv. gescand zonder dat je het meteen kon plakken).
+ */
+function HistoryView({ scans, join, onEdit }) {
+  const [q, setQ] = useState('');
+  const [onlyTodo, setOnlyTodo] = useState(false);
+  const [ask, setAsk] = useState(null); // dag waarvan je kiest wat je kopieert
+  const [askClear, setAskClear] = useState(false);
+  const todo = scans.filter((x) => !x.copied).length;
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = scans
+    .filter((x) => (!onlyTodo || !x.copied) && words.every((w) => (x.text + ' ' + x.note).toLowerCase().includes(w)))
+    .sort((a, b) => b.time - a.time);
+  const groups = [];
+  for (const x of shown) {
+    const key = new Date(x.time).toDateString();
+    if (groups.at(-1)?.key !== key) groups.push({ key, label: dayLabel(x.time), items: [] });
+    groups.at(-1).items.push(x);
+  }
+
+  const copyOne = (x) => copy(x.text).then((ok) => {
+    toast(ok ? 'Gekopieerd' : 'Kopiëren lukte niet');
+    if (ok) store.markScansCopied([x.id]);
+  });
+  // In de volgorde van scannen (oudste eerst), zoals je ze in een lijst zou zetten.
+  const copyGroup = (items, withNotes) => {
+    const list = [...items].reverse();
+    const text = withNotes ? list.map((x) => (x.note ? `${x.text}\t${x.note}` : x.text)).join('\n')
+      : list.map((x) => x.text).join(join === 'TAB' ? '\t' : '\n');
+    copy(text).then((ok) => {
+      toast(ok ? `${plural(list.length, 'code', 'codes')} gekopieerd` : 'Kopiëren lukte niet');
+      if (ok) store.markScansCopied(list.map((x) => x.id));
+    });
+  };
+  const del = (ids, label) => {
+    store.deleteScans(ids);
+    toast(label, { label: 'Ongedaan maken', onClick: () => store.restoreScans(ids) });
+  };
+
+  if (!scans.length) {
+    return html`<main class="content codes-hist"><div class="empty">
+      <div class="empty-icon"><${Icon} name="i_history" size=${32} /></div>
+      <div class="empty-title">Nog niets gescand</div>
+      <div class="empty-text">Wat je scant, komt hier per dag.</div>
+    </div></main>`;
+  }
+  return html`<main class="content codes-hist">
+    ${scans.length > 6 && html`<${SearchField} value=${q} onInput=${setQ} hint="Zoeken op code of beschrijving" />`}
+    ${todo > 0 && html`<div class="chip-row tight">
+      <${FilterChip} selected=${!onlyTodo} onClick=${() => setOnlyTodo(false)}>Alles<//>
+      <${FilterChip} selected=${onlyTodo} onClick=${() => setOnlyTodo(true)}>Nog niet gekopieerd · ${todo}<//>
+    </div>`}
+    ${!shown.length && html`<p class="sub center">Niets gevonden.</p>`}
+    ${groups.map((g) => html`<section class="hist-day" key=${g.key}>
+      <div class="done-head">
+        <div class="section">${g.label} · ${g.items.length}</div>
+        <button type="button" class="link-btn hist-copy" onClick=${() => (g.items.some((x) => x.note) ? setAsk(g) : copyGroup(g.items, false))}>
+          <${Icon} name="i_copy" size=${18} />Kopiëren</button>
+      </div>
+      <div class="note-list">
+        ${g.items.map((x) => html`<${SwipeRow} key=${x.id} onEdit=${() => onEdit(x.id)} onDelete=${() => del([x.id], 'Scan verwijderd')}>
+          <div class=${'hist-row' + (x.copied ? '' : ' todo')}>
+            <button type="button" class="hist-main" onClick=${() => copyOne(x)} aria-label=${'Kopiëren: ' + x.text}>
+              <span class="hist-code mono">${x.text}</span>
+              ${x.note && html`<span class="hist-note">${x.note}</span>`}
+            </button>
+            <span class="hist-time">${!x.copied && html`<i class="hist-dot" title="Nog niet gekopieerd"></i>`}${hhmm(x.time)}</span>
+            <${IconButton} icon="i_edit" size=${20} label="Wijzigen" onClick=${() => onEdit(x.id)} />
+          </div>
+        <//>`)}
+      </div>
+    </section>`)}
+    <button type="button" class="link-btn danger hist-clear" onClick=${() => setAskClear(true)}>Geschiedenis wissen</button>
+    ${ask && html`<${Dialog} onDismiss=${() => setAsk(null)}>
+      <div class="dialog-body">
+        <div class="card-title">${ask.label} kopiëren</div>
+        <div class="hist-choice">
+          <${Button} icon="i_copy" onClick=${() => { copyGroup(ask.items, false); setAsk(null); }}>Enkel codes<//>
+          <${Button} kind="primary" icon="i_copy" onClick=${() => { copyGroup(ask.items, true); setAsk(null); }}>Codes met beschrijving<//>
+        </div>
+        <p class="small faint">Met beschrijving: twee kolommen in Excel.</p>
+      </div>
+      <${DialogButtons}><${Button} onClick=${() => setAsk(null)}>Annuleren<//><//>
+    <//>`}
+    ${askClear && html`<${ConfirmDialog} kind="danger" icon="i_delete" title="Geschiedenis wissen?"
+      text=${plural(scans.length, 'scan verdwijnt', 'scans verdwijnen') + ' uit de geschiedenis.'} confirmLabel="Wissen"
+      onConfirm=${() => { setAskClear(false); del(scans.map((x) => x.id), 'Geschiedenis gewist'); }} onDismiss=${() => setAskClear(false)} />`}
+  </main>`;
 }
 
 function nextZoom(z, cap) {
@@ -217,7 +415,7 @@ function nextZoom(z, cap) {
 }
 
 /** De reeks: wat je al scande, met kopiëren (alles of één) en wissen. */
-function SeriesCard({ list, onRemove, onCopyOne, onCopyAll, onClear, join }) {
+function SeriesCard({ list, byId, onRemove, onCopyOne, onCopyAll, onClear, join, onEdit }) {
   const end = useRef(null);
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [list.length]);
   if (!list.length) {
@@ -226,11 +424,16 @@ function SeriesCard({ list, onRemove, onCopyOne, onCopyAll, onClear, join }) {
   }
   return html`<div class="card codes-series">
     <div class="codes-list">
-      ${list.map((t, i) => html`<div class="codes-row" key=${t}>
-        <span class="codes-i">${i + 1}</span>
-        <button type="button" class="codes-text mono" title="Kopiëren" onClick=${() => onCopyOne(t)}>${t}</button>
-        <${IconButton} icon="i_close" size=${20} label="Weghalen" onClick=${() => onRemove(i)} />
-      </div>`)}
+      ${list.map((x, i) => {
+        const note = x.id ? byId.get(x.id)?.note : '';
+        return html`<div class="codes-row" key=${x.text}>
+          <span class="codes-i">${i + 1}</span>
+          <button type="button" class="codes-text" title="Kopiëren" onClick=${() => onCopyOne(x)}>
+            <span class="mono">${x.text}</span>${note && html`<span class="codes-note">${note}</span>`}</button>
+          ${onEdit && x.id && html`<${IconButton} icon="i_edit" size=${20} label="Beschrijving" onClick=${() => onEdit(x.id)} />`}
+          <${IconButton} icon="i_close" size=${20} label="Weghalen" onClick=${() => onRemove(i)} />
+        </div>`;
+      })}
       <div ref=${end}></div>
     </div>
     <div class="btn-row">
