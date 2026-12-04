@@ -8,7 +8,7 @@
 // of een foto laten lezen door de eigen lezer (op het toestel). De foto blijft enkel in het geheugen.
 import { html, useEffect, useRef, useState } from '../../lib/preact-htm.js';
 import { store, liveScans } from '../store.js';
-import { usePrefs, useData, BrandBar, IconButton, Button, FilterChip, StatusBanner, Dialog, DialogButtons, ConfirmDialog, SearchField, SwipeRow,
+import { usePrefs, useData, BrandBar, IconButton, Button, FilterChip, StatusBanner, Dialog, DialogButtons, ConfirmDialog, SearchField, SwipeRow, Footer,
   toast, plural, fmtDate } from '../ui.js';
 import { Icon } from '../icons.js';
 import { go } from '../router.js';
@@ -318,13 +318,23 @@ const hhmm = (t) => new Date(t).toLocaleTimeString('nl-BE', { hour: '2-digit', m
 
 /**
  * Geschiedenis: alles wat je scande, per dag. Tik = kopiëren; per dag alles in één keer kopiëren.
+ * Kiezen: zelf scans aanvinken (ook over dagen heen) en enkel die kopiëren of verwijderen.
  * Een blauwe stip = nog niet gekopieerd (bv. gescand zonder dat je het meteen kon plakken).
  */
 function HistoryView({ scans, join, onEdit }) {
   const [q, setQ] = useState('');
   const [onlyTodo, setOnlyTodo] = useState(false);
-  const [ask, setAsk] = useState(null); // dag waarvan je kiest wat je kopieert
+  const [ask, setAsk] = useState(null); // { label, items }: kiezen of de beschrijving mee moet
   const [askClear, setAskClear] = useState(false);
+  const [sel, setSel] = useState(null); // aangevinkte scans (Set van ids), null = niet aan het kiezen
+  const picking = !!sel;
+  const toggle = (id) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleDay = (items) => setSel((cur) => {
+    const n = new Set(cur);
+    const all = items.every((x) => n.has(x.id));
+    for (const x of items) { if (all) n.delete(x.id); else n.add(x.id); }
+    return n;
+  });
   const todo = scans.filter((x) => !x.copied).length;
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = scans
@@ -343,7 +353,8 @@ function HistoryView({ scans, join, onEdit }) {
   });
   // In de volgorde van scannen (oudste eerst), zoals je ze in een lijst zou zetten.
   const copyGroup = (items, withNotes) => {
-    const list = [...items].reverse();
+    const list = [...items].sort((a, b) => a.time - b.time);
+    setSel(null);
     const text = withNotes ? list.map((x) => (x.note ? `${x.text}\t${x.note}` : x.text)).join('\n')
       : list.map((x) => x.text).join(join === 'TAB' ? '\t' : '\n');
     copy(text).then((ok) => {
@@ -351,7 +362,11 @@ function HistoryView({ scans, join, onEdit }) {
       if (ok) store.markScansCopied(list.map((x) => x.id));
     });
   };
+  // Met beschrijving of niet vragen, enkel als er een beschrijving bij is.
+  const copyAsk = (label, items) => (items.some((x) => x.note) ? setAsk({ label, items }) : copyGroup(items, false));
+  const chosen = picking ? scans.filter((x) => sel.has(x.id)) : [];
   const del = (ids, label) => {
+    setSel(null);
     store.deleteScans(ids);
     toast(label, { label: 'Ongedaan maken', onClick: () => store.restoreScans(ids) });
   };
@@ -365,31 +380,47 @@ function HistoryView({ scans, join, onEdit }) {
   }
   return html`<main class="content codes-hist">
     ${scans.length > 6 && html`<${SearchField} value=${q} onInput=${setQ} hint="Zoeken op code of beschrijving" />`}
-    ${todo > 0 && html`<div class="chip-row tight">
-      <${FilterChip} selected=${!onlyTodo} onClick=${() => setOnlyTodo(false)}>Alles<//>
-      <${FilterChip} selected=${onlyTodo} onClick=${() => setOnlyTodo(true)}>Nog niet gekopieerd · ${todo}<//>
-    </div>`}
+    <div class="hist-tools">
+      ${todo > 0 ? html`<div class="chip-row tight">
+        <${FilterChip} selected=${!onlyTodo} onClick=${() => setOnlyTodo(false)}>Alles<//>
+        <${FilterChip} selected=${onlyTodo} onClick=${() => setOnlyTodo(true)}>Nog niet gekopieerd · ${todo}<//>
+      </div>` : html`<span></span>`}
+      <button type="button" class="link-btn hist-pick" onClick=${() => setSel(picking ? null : new Set())}>${picking ? 'Klaar' : 'Kiezen'}</button>
+    </div>
     ${!shown.length && html`<p class="sub center">Niets gevonden.</p>`}
     ${groups.map((g) => html`<section class="hist-day" key=${g.key}>
       <div class="done-head">
         <div class="section">${g.label} · ${g.items.length}</div>
-        <button type="button" class="link-btn hist-copy" onClick=${() => (g.items.some((x) => x.note) ? setAsk(g) : copyGroup(g.items, false))}>
-          <${Icon} name="i_copy" size=${18} />Kopiëren</button>
+        ${picking ? html`<button type="button" class="link-btn hist-copy" onClick=${() => toggleDay(g.items)}>
+            ${g.items.every((x) => sel.has(x.id)) ? 'Niets kiezen' : 'Alles kiezen'}</button>`
+          : html`<button type="button" class="link-btn hist-copy" onClick=${() => copyAsk(g.label, g.items)}>
+            <${Icon} name="i_copy" size=${18} />Kopiëren</button>`}
       </div>
       <div class="note-list">
-        ${g.items.map((x) => html`<${SwipeRow} key=${x.id} onEdit=${() => onEdit(x.id)} onDelete=${() => del([x.id], 'Scan verwijderd')}>
-          <div class=${'hist-row' + (x.copied ? '' : ' todo')}>
-            <button type="button" class="hist-main" onClick=${() => copyOne(x)} aria-label=${'Kopiëren: ' + x.text}>
-              <span class="hist-code mono">${x.text}</span>
-              ${x.note && html`<span class="hist-note">${x.note}</span>`}
-            </button>
-            <span class="hist-time">${!x.copied && html`<i class="hist-dot" title="Nog niet gekopieerd"></i>`}${hhmm(x.time)}</span>
-            <${IconButton} icon="i_edit" size=${20} label="Wijzigen" onClick=${() => onEdit(x.id)} />
-          </div>
-        <//>`)}
+        ${g.items.map((x) => {
+          const on = picking && sel.has(x.id);
+          const body = html`<span class="hist-code mono">${x.text}</span>${x.note && html`<span class="hist-note">${x.note}</span>`}`;
+          const time = html`<span class="hist-time">${!x.copied && html`<i class="hist-dot" title="Nog niet gekopieerd"></i>`}${hhmm(x.time)}</span>`;
+          if (picking) {
+            return html`<div key=${x.id} class=${'hist-row picking' + (on ? ' on' : '')}>
+              <button type="button" class="hist-main" role="checkbox" aria-checked=${on} onClick=${() => toggle(x.id)}>
+                <span class=${'check' + (on ? ' on' : '')}>${on && html`<${Icon} name="i_check" size=${18} />`}</span>
+                <span class="hist-body">${body}</span>
+              </button>
+              ${time}
+            </div>`;
+          }
+          return html`<${SwipeRow} key=${x.id} onEdit=${() => onEdit(x.id)} onDelete=${() => del([x.id], 'Scan verwijderd')}>
+            <div class=${'hist-row' + (x.copied ? '' : ' todo')}>
+              <button type="button" class="hist-main" onClick=${() => copyOne(x)} aria-label=${'Kopiëren: ' + x.text}>${body}</button>
+              ${time}
+              <${IconButton} icon="i_edit" size=${20} label="Wijzigen" onClick=${() => onEdit(x.id)} />
+            </div>
+          <//>`;
+        })}
       </div>
     </section>`)}
-    <button type="button" class="link-btn danger hist-clear" onClick=${() => setAskClear(true)}>Geschiedenis wissen</button>
+    ${!picking && html`<button type="button" class="link-btn danger hist-clear" onClick=${() => setAskClear(true)}>Geschiedenis wissen</button>`}
     ${ask && html`<${Dialog} onDismiss=${() => setAsk(null)}>
       <div class="dialog-body">
         <div class="card-title">${ask.label} kopiëren</div>
@@ -404,7 +435,12 @@ function HistoryView({ scans, join, onEdit }) {
     ${askClear && html`<${ConfirmDialog} kind="danger" icon="i_delete" title="Geschiedenis wissen?"
       text=${plural(scans.length, 'scan verdwijnt', 'scans verdwijnen') + ' uit de geschiedenis.'} confirmLabel="Wissen"
       onConfirm=${() => { setAskClear(false); del(scans.map((x) => x.id), 'Geschiedenis gewist'); }} onDismiss=${() => setAskClear(false)} />`}
-  </main>`;
+  </main>
+  ${picking && html`<${Footer}>
+    <${Button} icon="i_delete" disabled=${!chosen.length} onClick=${() => del(chosen.map((x) => x.id), plural(chosen.length, 'scan', 'scans') + ' verwijderd')}>Verwijderen<//>
+    <${Button} kind="primary" icon="i_copy" disabled=${!chosen.length}
+      onClick=${() => copyAsk(plural(chosen.length, 'scan', 'scans'), chosen)}>Kopiëren${chosen.length ? ' · ' + chosen.length : ''}<//>
+  <//>`}`;
 }
 
 function nextZoom(z, cap) {

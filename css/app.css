@@ -1592,3 +1592,10 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .hist-clear { align-self: center; margin-top: 6px; }
 .hist-choice { display: flex; flex-direction: column; gap: 10px; }
 @media (hover: hover) { .hist-main:hover { background: var(--hover); } }
+.hist-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hist-tools .chip-row { min-width: 0; }
+.hist-pick { align-self: auto; flex: none; }
+.hist-row.picking .hist-main { display: flex; align-items: center; gap: 12px; }
+.hist-row.picking .hist-body { flex: 1; min-width: 0; }
+.hist-row.picking { padding-right: 14px; }
+.hist-row.picking.on { background: color-mix(in srgb, var(--accent-bg) 70%, var(--card)); }
