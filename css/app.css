@@ -1614,3 +1614,10 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .rk-more-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .rk-more .icon { color: var(--accent); }
 .rk-more .icon.flip { transform: rotate(180deg); }
+
+/* Instellingen: prullenmand als één kaart met een regel per onderdeel. */
+.set-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0; border: 0; border-bottom: 1px solid var(--line);
+  background: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }
+.set-line > span:first-child { flex: 1; }
+.set-line .icon { color: var(--faint); }
+.set-list > .small { margin-top: 10px; }

@@ -66,7 +66,6 @@ export function DevicesScreen() {
   return html`<div class="screen scr-devices">
     <${BrandBar} title="Afmetingen" many>
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
-      <${IconButton} icon="i_add" label="Toestel toevoegen" size=${28} onClick=${() => setCreating(true)} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
     <//>
     <main class="content">

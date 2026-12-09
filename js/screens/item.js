@@ -61,7 +61,7 @@ export function ItemScreen({ id }) {
           <${StepButton} add=${true} size=${64} onClick=${() => store.adjust(item.id, 1)} />
         </div>
         <div class="row-between">
-          <${StatusPill} tone=${TONE[st]}>${{ EMPTY: 'Op', LOW: 'Bijvullen', NO_MINIMUM: 'Geen minimum', OK: 'In orde' }[st]}<//>
+          ${needsRestock(item) ? html`<span></span>` : html`<${StatusPill} tone=${TONE[st]}>${{ NO_MINIMUM: 'Geen minimum', OK: 'In orde' }[st]}<//>`}
           <${Button} kind="ghost" onClick=${() => setAskQuantity(item.quantity)}>Aantal instellen…<//>
         </div>
       <//>
