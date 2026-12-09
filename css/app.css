@@ -1624,3 +1624,8 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 
 /* Overzicht van een project: link naar wat er verwijderd is. */
 .ov-trash { display: inline-flex; align-items: center; gap: 6px; color: var(--sub); }
+
+/* ---- 1.44: Front / Rear / Beide. Eén kant = het rack over de volle breedte (tot 900 px) met grotere U's. */
+.rk-seg.three { flex: 0 1 340px; }
+.rk-seg.three button { font-size: 14px; }
+.rk-faces.one .rk-face { max-width: 900px; }

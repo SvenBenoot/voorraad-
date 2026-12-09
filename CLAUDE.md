@@ -38,6 +38,8 @@ Let op: "Projecten" in de app heet `client` in de code; `project` in de code is 
   toestel). Eén knop per actie per scherm: toevoegen gebeurt met de knop onderaan, niet ook met een + bovenaan.
 - **Rustig**: geen kleurverlopen of gloed, één accentkleur. Minder gebruikte keuzes achter "Meer opties".
 - In een rack zijn alle frontplaten donker en heeft elk element een naam; de knop Labels verbergt alle namen.
+  Front / Rear / Beide kiest welke kant je ziet: één kant toont het rack groot, Beide (enkel op een breed scherm)
+  zet ze naast elkaar.
 - Verwijderen is altijd terug te draaien: 30 dagen bewaard (`deletedAt`), met Ongedaan maken in de melding. Verwijs
   enkel naar een prullenmand die echt bestaat (Instellingen voor hele projecten, het Overzicht van een project voor
   losse regels).

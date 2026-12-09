@@ -1052,6 +1052,8 @@ const settingDefaults = { cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, 
   // Scanner (1.39): automatisch nemen, geluid, trillen, reeks onder (LINE) of naast elkaar (TAB), welke soorten codes.
   // Racks (1.43): namen op de tekeningen tonen.
   rackLabels: true,
+  // Racks (1.44): op een breed scherm beide kanten naast elkaar ('both') of één kant groot ('one').
+  rackView: 'both',
   bcAuto: false, bcHistory: true, bcSound: true, bcVibrate: true, bcJoin: 'LINE', bcLinear: true, bcQr: true, bcMatrix: true };
 
 function readSettings() {
