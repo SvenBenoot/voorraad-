@@ -933,15 +933,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 /* één project: tabbladen met icoon, label en aantal */
 .content.cl-m { gap: 12px; padding-top: 10px; }
 .cl-sub { padding: 0 2px; margin-bottom: -4px; }
-.ctabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; padding: 3px; border-radius: 14px; background: var(--card-fill); border: 1px solid var(--card-edge); }
-.ctabs button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 58px; padding: 7px 1px 6px; border: 0; border-radius: 10px;
-  background: none; color: var(--sub); font: inherit; cursor: pointer; min-width: 0; }
-.ctabs button.on { background: var(--accent-bg); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.ctab-icon { position: relative; display: flex; }
-.ctab-n { position: absolute; top: -7px; left: 13px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--tile); color: var(--sub);
-  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-.ctabs button.on .ctab-n { background: var(--accent); color: var(--on-accent); }
-.ctab-l { font-size: 11px; font-weight: 600; line-height: 1.2; letter-spacing: -.15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* overzicht */
 .tile-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
@@ -1034,7 +1025,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 @media (min-width: 700px) {
   .cl-grid, .row-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tile-grid { grid-template-columns: repeat(4, 1fr); }
-  .ctab-l { font-size: 13px; letter-spacing: 0; }
 }
 @media (hover: hover) and (pointer: fine) {
   .tile:hover, .port-row:hover { background: var(--hover); }
@@ -1042,7 +1032,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 /* keuzescherm met vier onderdelen */
 .start-desk .module-grid.four { grid-template-columns: repeat(2, 1fr); }
 .side-switch.four { grid-template-columns: repeat(2, 1fr); }
-@media (max-width: 340px) { .ctab-l { font-size: 10px; letter-spacing: -.2px; } }
 
 /* ---- projecten 1.29: compacte lijst met toestellen (gsm), tabellen (pc), patchpunten met prefix */
 
@@ -1175,7 +1164,6 @@ body.sorting, body.sorting * { cursor: grabbing !important; user-select: none; -
 @media (hover: none) { .cp-btn { opacity: 1; } }
 .ip-link { color: var(--accent); text-decoration: none; }
 .ip-link:hover { text-decoration: underline; }
-@media (max-width: 480px) { .ctab-l { font-size: 10px; letter-spacing: -.3px; } .ctabs button { padding-left: 0; padding-right: 0; } }
 
 /* logins (versleuteld) */
 .lock-card { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
@@ -1465,31 +1453,10 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .rk-found { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .rk-found .link-btn { min-height: 32px; padding: 4px 0; font-size: 13px; }
 .field input.size-in, .size-in { width: 72px; height: 34px; padding: 0 8px; border-radius: 17px; flex: none; }
-@media (max-width: 480px) {
-  .ctabs { grid-template-columns: repeat(7, auto); justify-content: space-between; }
-  .ctabs button { padding-left: 3px; padding-right: 3px; }
-}
 .rk-pick-list.one { max-height: none; }
 .field-help.rk-status { color: var(--green-fg); font-weight: 600; }
 .field-help.rk-status.no { color: var(--red-fg); }
 .rk-body.small .rk-el { line-height: 1; }
-
-/* ---- 1.38: tabbladen op de gsm in één lage rij: iconen, enkel het gekozen tabblad met zijn naam (op een heel smal
-   scherm enkel iconen). Het aantal staat dan in de lijst zelf. */
-@media (max-width: 600px) {
-  .ctabs { display: flex; gap: 2px; padding: 3px; }
-  .ctabs button { flex: 1 1 0; flex-direction: row; justify-content: center; gap: 6px; min-width: 32px; min-height: 46px; padding: 0 2px; }
-  .ctabs button .ctab-l { display: none; }
-  .ctabs button.on { flex: 0 1 auto; min-width: 46px; padding: 0 12px; }
-  .ctabs button.on .ctab-l { display: block; font-size: 13px; letter-spacing: 0; min-width: 0; }
-  .ctabs button.on .ctab-n { display: none; }
-  .ctab-n { top: -8px; left: 12px; min-width: 17px; height: 17px; line-height: 17px; padding: 0 4px; font-size: 10.5px; }
-  .ctab-icon .icon { width: 22px; height: 22px; }
-}
-@media (max-width: 360px) {
-  .ctabs button.on .ctab-l { display: none; }
-  .ctabs button.on { flex: 1 1 0; padding: 0 2px; }
-}
 
 /* voorstellen onder een veld (bestaande waarden): een lijstje dat over de rest valt, zodat niets verspringt */
 .field { position: relative; }
@@ -1599,3 +1566,58 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .hist-row.picking .hist-body { flex: 1; min-width: 0; }
 .hist-row.picking { padding-right: 14px; }
 .hist-row.picking.on { background: color-mix(in srgb, var(--accent-bg) 70%, var(--card)); }
+
+/* ---- 1.43: rustiger uiterlijk
+   Geen kleurverlopen en gloed meer: één accentkleur, vlakke kaarten en knoppen. Zo valt de inhoud op, niet de randen. */
+:root:root, :root:root[data-theme] {
+  --glow: 0; --card-fill: var(--card);
+  --brand: linear-gradient(var(--accent), var(--accent)); --brand-diag: linear-gradient(var(--accent), var(--accent));
+  --number: linear-gradient(var(--accent), var(--accent)); --on-brand: var(--on-accent);
+}
+.btn-primary { box-shadow: none; }
+.brand-strip { height: 1px; background: var(--line); }
+.brand-strip::after { display: none; }
+.footer::before { background: var(--line); }
+.dialog::before { display: none; }
+
+/* Tabbladen van een project: gewone tekst met het aantal erachter, een lijn onder het gekozen tabblad. De rij blijft
+   bovenaan staan als je scrolt en schuift opzij op een smal scherm. */
+.ctabs { position: sticky; top: calc(60px + env(safe-area-inset-top)); z-index: 9; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
+  margin: -10px calc(-1 * var(--pad)) 0; padding: 0 calc(var(--pad) - 10px); background: var(--bg); border-bottom: 1px solid var(--line); }
+.ctabs::-webkit-scrollbar { display: none; }
+.ctabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 9px; border: 0; background: none;
+  color: var(--sub); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: inset 0 -2px 0 transparent; cursor: pointer; }
+.ctabs button.on { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+.ctab-n { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--tile); color: var(--sub); font-size: 12px; font-weight: 600;
+  text-align: center; font-variant-numeric: tabular-nums; }
+.ctabs button.on .ctab-n { background: var(--accent-bg); color: var(--accent); }
+@media (hover: hover) { .ctabs button:not(.on):hover { color: var(--text); } }
+.cl-sub { display: none; }
+.tile-grid { grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 700px) { .tile-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1180px) { .tile-grid { grid-template-columns: repeat(6, 1fr); } }
+
+/* Racks: keuzes voor de weergave (Labels, Groot) als kleine knoppen in één rij. */
+.rk-bar { flex-wrap: wrap; align-items: center; }
+.rk-opt-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 18px;
+  border: 1px solid var(--border); background: none; color: var(--sub); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.rk-opt-chip.on { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
+.rk-loose { min-height: 36px; border-radius: 18px; margin-left: auto; font-size: 13.5px; font-weight: 600; }
+.rk-seg { flex: 1 1 100%; }
+/* Namen op de frontplaten: iets groter en altijd goed leesbaar (alle platen zijn donker). */
+.rk-el.art .rk-t { font-weight: 600; letter-spacing: .1px; }
+.rk-plate { padding-right: 2px; }
+.rk-el.art.t-panel .rk-t { max-width: none; flex: 1 1 auto; }
+/* Meer opties in het venster Toevoegen: dicht tot je ze nodig hebt. */
+.rk-more { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; }
+.rk-more-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rk-more .icon { color: var(--accent); }
+.rk-more .icon.flip { transform: rotate(180deg); }
+
+/* Instellingen: prullenmand als één kaart met een regel per onderdeel. */
+.set-line { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0; border: 0; border-bottom: 1px solid var(--line);
+  background: none; color: var(--text); font: inherit; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }
+.set-line > span:first-child { flex: 1; }
+.set-line .icon { color: var(--faint); }
+.set-list > .small { margin-top: 10px; }

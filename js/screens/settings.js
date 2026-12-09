@@ -128,25 +128,45 @@ export function SettingsScreen() {
       ${notice && html`<${StatusBanner} tone=${notice.ok ? 'green' : 'orange'} icon=${notice.ok ? 'i_check_circle' : 'i_error'}
         title=${notice.title} text=${notice.text} onClick=${() => setNotice(null)} />`}
 
-      ${!isStandalone() && html`<section class="set-block set-install"><${SectionHeader}>Op je beginscherm<//>
-        <${Card}>
-          <div class="card-title">Zet de app op je beginscherm</div>
-          <p class="sub">Open het deelmenu <span class="inline-icon"><${Icon} name="i_share" size=${16} /></span> van je browser en kies <b>Zet op beginscherm</b>.</p>
-        <//></section>`}
-
-      <section class="set-block"><${SectionHeader}>Online opslaan<//>
-      <${CloudCard} /></section>
-
-      <section class="set-block"><${SectionHeader}>Weergave<//>
+      <section class="set-block"><${SectionHeader}>Algemeen<//>
       <${Card}>
         <div class="set-label">Thema</div>
         <div class="chip-row tight">${themes.map(([k, l]) => html`<${FilterChip} selected=${p.theme === k} onClick=${() => prefs.set({ theme: k })}>${l}<//>`)}</div>
         <div class="set-label">Openen met</div>
         <div class="chip-row tight wrap">${starts.map(([k, l]) => html`<${FilterChip} selected=${p.startAt === k} onClick=${() => prefs.set({ startAt: k })}>${l}<//>`)}</div>
         <div class="setting-row">
-          <div><div class="card-title">Piep bij scannen</div><div class="small faint">Toon bij een gelezen code.</div></div>
-          <${Switch} checked=${p.scanSound} label="Piep bij scannen" onChange=${(v) => prefs.set({ scanSound: v })} />
+          <div><div class="card-title">Geluid bij scannen</div><div class="small faint">Toon bij een gelezen code, overal in de app.</div></div>
+          <${Switch} checked=${p.scanSound} label="Geluid bij scannen" onChange=${(v) => prefs.set({ scanSound: v, bcSound: v })} />
         </div>
+      <//></section>
+
+      <section class="set-block"><${SectionHeader}>Inventaris<//>
+      <${Card}>
+        <div class="card-title">Producten</div>
+        <p class="sub">De lijst waaruit je kiest bij een nieuw artikel.</p>
+        <p class="small faint">${!catInfo ? 'Laden…' : `${catInfo.count.toLocaleString('nl-BE')} producten · `
+          + (catInfo.own ? `ingelezen op ${fmtDate(catInfo.own.date, false)} uit ${catInfo.own.file}` : 'meegeleverde lijst')}</p>
+        <div class="btn-row wrap">
+          <${Button} icon="i_upload" disabled=${catBusy} onClick=${() => xlsxInput.current.click()}>${catBusy ? 'Bezig met inlezen…' : 'Excel inlezen…'}<//>
+          ${catInfo?.own && html`<${Button} kind="ghost" icon="i_restore" onClick=${async () => {
+            await store.setCatalog(null); await refreshCatalog(); toast('Meegeleverde productlijst terug in gebruik');
+          }}>Meegeleverde lijst<//>`}
+        </div>
+        <input ref=${xlsxInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange=${onCatalogFile} />
+      <//></section>
+
+      <section class="set-block">
+      <${Card}>
+        <div class="card-title">Excel-lijst</div>
+        <p class="sub">Alle artikels in een Excel-bestand.</p>
+        <${Button} icon="i_table" onClick=${() => (data.items.length ? setShare('excel') : noItems('ze exporteren'))}>Excel maken…<//>
+      <//></section>
+
+      <section class="set-block">
+      <${Card}>
+        <div class="card-title">Alle labels afdrukken</div>
+        <p class="sub">Een PDF met een label per artikel, 12 per A4.</p>
+        <${Button} icon="i_print" onClick=${() => (data.items.length ? setShare('labels') : noItems('hun labels afdrukken'))}>PDF maken…<//>
       <//></section>
 
       <section class="set-block"><${SectionHeader}>Taken<//>
@@ -172,10 +192,6 @@ export function SettingsScreen() {
           <div><div class="card-title">Geschiedenis bijhouden</div><div class="small faint">Scans bewaren om later te kopiëren.</div></div>
           <${Switch} checked=${p.bcHistory} label="Geschiedenis bijhouden" onChange=${(v) => prefs.set({ bcHistory: v })} />
         </div>
-        <div class="setting-row">
-          <div><div class="card-title">Geluid</div></div>
-          <${Switch} checked=${p.bcSound} label="Geluid" onChange=${(v) => prefs.set({ bcSound: v })} />
-        </div>
         ${'vibrate' in navigator && html`<div class="setting-row">
           <div><div class="card-title">Trillen</div></div>
           <${Switch} checked=${p.bcVibrate} label="Trillen" onChange=${(v) => prefs.set({ bcVibrate: v })} />
@@ -187,51 +203,14 @@ export function SettingsScreen() {
           onClick=${() => { if (!p[k] || codeKinds.some(([o]) => o !== k && p[o])) prefs.set({ [k]: !p[k] }); }}>${l}<//>`)}</div>
       <//></section>
 
-      <section class="set-block"><${SectionHeader}>Productlijst<//>
-      <${Card}>
-        <div class="card-title">Producten</div>
-        <p class="sub">De lijst waaruit je kiest bij een nieuw artikel.</p>
-        <p class="small faint">${!catInfo ? 'Laden…' : `${catInfo.count.toLocaleString('nl-BE')} producten · `
-          + (catInfo.own ? `ingelezen op ${fmtDate(catInfo.own.date, false)} uit ${catInfo.own.file}` : 'meegeleverde lijst')}</p>
-        <div class="btn-row wrap">
-          <${Button} icon="i_upload" disabled=${catBusy} onClick=${() => xlsxInput.current.click()}>${catBusy ? 'Bezig met inlezen…' : 'Excel inlezen…'}<//>
-          ${catInfo?.own && html`<${Button} kind="ghost" icon="i_restore" onClick=${async () => {
-            await store.setCatalog(null); await refreshCatalog(); toast('Meegeleverde productlijst terug in gebruik');
-          }}>Meegeleverde lijst<//>`}
-        </div>
-        <input ref=${xlsxInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange=${onCatalogFile} />
-      <//></section>
-
-      <section class="set-block"><${SectionHeader}>Exporteren<//>
-      <${Card}>
-        <div class="card-title">Excel-lijst</div>
-        <p class="sub">Alle artikels in een Excel-bestand.</p>
-        <${Button} icon="i_table" onClick=${() => (data.items.length ? setShare('excel') : noItems('ze exporteren'))}>Excel maken…<//>
-      <//></section>
-
-      <section class="set-block"><${SectionHeader}>QR-labels<//>
-      <${Card}>
-        <div class="card-title">Alle labels afdrukken</div>
-        <p class="sub">Een PDF met een label per artikel, 12 per A4.</p>
-        <${Button} icon="i_print" onClick=${() => (data.items.length ? setShare('labels') : noItems('hun labels afdrukken'))}>PDF maken…<//>
-      <//></section>
-
       <section class="set-block"><${SectionHeader}>Prullenmand<//>
-      <${Card} onClick=${() => go('/prullenmand')}>
-        <div class="card-title">Verwijderde artikels</div>
-        <p class="small faint">${data.trash.length ? plural(data.trash.length, 'artikel', 'artikels') + ' · 30 dagen bewaard' : 'Leeg'}</p>
-      <//>
-      <${Card} onClick=${() => go('/verwijderde-lijsten')}>
-        <div class="card-title">Verwijderde takenlijsten</div>
-        <p class="small faint">${deletedProjects ? plural(deletedProjects, 'lijst', 'lijsten') + ' · 30 dagen bewaard' : 'Leeg'}</p>
-      <//>
-      <${Card} onClick=${() => go('/verwijderde-projecten')}>
-        <div class="card-title">Verwijderde projecten</div>
-        <p class="small faint">${deletedClients ? plural(deletedClients, 'project', 'projecten') + ' · 30 dagen bewaard' : 'Leeg'}</p>
-      <//>
-      <${Card} onClick=${() => go('/verwijderde-afmetingen')}>
-        <div class="card-title">Verwijderde afmetingen</div>
-        <p class="small faint">${deletedDevices ? plural(deletedDevices, 'toestel', 'toestellen') + ' · 30 dagen bewaard' : 'Leeg'}</p>
+      <${Card} cls="set-list">
+        ${[['/prullenmand', 'Artikels', data.trash.length], ['/verwijderde-lijsten', 'Takenlijsten', deletedProjects],
+          ['/verwijderde-projecten', 'Projecten', deletedClients], ['/verwijderde-afmetingen', 'Afmetingen', deletedDevices]].map(([to, label, n]) => html`
+          <button type="button" key=${to} class="set-line" onClick=${() => go(to)}>
+            <span>${label}</span><span class="small faint">${n ? n + ' verwijderd' : 'Leeg'}</span><${Icon} name="i_chev_right" size=${18} />
+          </button>`)}
+        <p class="small faint">Wat je verwijdert, blijft hier 30 dagen.</p>
       <//></section>
 
       <section class="set-block"><${SectionHeader}>Reservekopie<//>
@@ -245,6 +224,15 @@ export function SettingsScreen() {
         </div>
         <input ref=${fileInput} type="file" accept=".zip,application/zip" hidden onChange=${onRestoreFile} />
       <//></section>
+
+      <section class="set-block"><${SectionHeader}>Online opslaan<//>
+      <${CloudCard} /></section>
+
+      ${!isStandalone() && html`<section class="set-block set-install"><${SectionHeader}>Op je beginscherm<//>
+        <${Card}>
+          <div class="card-title">Zet de app op je beginscherm</div>
+          <p class="sub">Open het deelmenu <span class="inline-icon"><${Icon} name="i_share" size=${16} /></span> van je browser en kies <b>Zet op beginscherm</b>.</p>
+        <//></section>`}
 
       <section class="set-block"><${SectionHeader}>Over deze app<//>
       <${Card}>

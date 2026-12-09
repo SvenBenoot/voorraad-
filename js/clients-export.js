@@ -79,11 +79,11 @@ export function clientXlsx(c) {
   const inv = [title(c.name + ' · Inventaris'), head(devLabels), ...sorted('device', rowsOf(d, c.id, 'device')).map(devRow)];
 
   // Patchlijst: per patchlat een blok met alle poorten (A1, A2…) en het toestel op dat patchpunt.
-  const patch = [title(c.name + ' · Patchlijst')];
+  const patch = [title(c.name + ' · Patch panels')];
   const links = patchMap(rowsOf(d, c.id));
   const panels = rowsOf(d, c.id, 'panel').sort((a, b) => (a.prefix || '~').localeCompare(b.prefix || '~') || SORTS.panel[0].cmp(a, b));
   for (const p of panels) {
-    const name = p.prefix && p.name ? `Patchlat ${p.prefix} · ${p.name}` : panelName(p);
+    const name = p.prefix && p.name ? `Patch panel ${p.prefix} · ${p.name}` : panelName(p);
     patch.push([], [{ v: [name, p.location].filter(Boolean).join(' · '), s: S.bold }], head(['Patchpunt', 'Omschrijving', 'Toestel']));
     p.ports.forEach((x, i) => {
       const dev = p.prefix ? links.get(portLabel(p, i)) : null;
@@ -102,14 +102,14 @@ export function clientXlsx(c) {
     const items = [...r.items].sort((a, b) => topOf(b) - topOf(a) || (a.face === 'back') - (b.face === 'back'));
     for (const e of items) {
       const x = byId.get(e.ref);
-      const side = faceLabel(e.face) + (e.depth ? ', volle diepte' : '') + (e.w === 'left' ? ', links' : e.w === 'right' ? ', rechts' : '');
+      const side = faceLabel(e.face) + (e.depth ? ', full depth' : '') + (e.w === 'left' ? ', links' : e.w === 'right' ? ', rechts' : '');
       const name = e.type === 'device' ? (x ? x.zone || what(x) || x.room || 'Toestel' : 'Verwijderd toestel')
-        : e.type === 'panel' ? (x ? panelName(x) : 'Verwijderde patchlat') : e.label || TYPES[e.type].label;
+        : e.type === 'panel' ? (x ? panelName(x) : 'Verwijderd patch panel') : e.label || TYPES[e.type].label;
       rk.push([rangeLabel(r, e), side, TYPES[e.type].label, name, e.type === 'device' && x ? what(x) : e.type === 'panel' && x ? x.size + ' poorten' : '',
         e.type === 'device' ? x?.serial ?? '' : '', e.type === 'device' ? x?.ip ?? '' : '', e.type === 'device' ? x?.patch ?? '' : x?.prefix ? `${x.prefix}1–${x.prefix}${x.size}` : '']);
       for (const id of e.refs ?? []) {
         const y = byId.get(id);
-        if (y) rk.push(['', '', 'Op de plank', y.zone || what(y) || 'Toestel', what(y), y.serial, y.ip, y.patch]);
+        if (y) rk.push(['', '', 'Op de shelf', y.zone || what(y) || 'Toestel', what(y), y.serial, y.ip, y.patch]);
       }
     }
     if (!items.length) rk.push(['', 'Nog leeg']);
@@ -123,7 +123,7 @@ export function clientXlsx(c) {
     ['Overzicht', sheetXml(over, [24, 48])],
     ['Netwerk', sheetXml(net, [18, 10, 22, 18, 18, 18, 22, 36], 2)],
     ['Inventaris', sheetXml(inv, [14, 20, 22, 18, 14, 18, 22, 12, 16, 20, 12, 16, 8, 20, 14, 36, 12], 2)],
-    ['Patchlijst', sheetXml(patch, [10, 36, 30])],
+    ['Patch panels', sheetXml(patch, [10, 36, 30])],
     ...(racks.length ? [['Racks', sheetXml(rk, [10, 22, 14, 30, 24, 20, 16, 12])]] : []),
     ['Frequenties', sheetXml(freq, [20, 14, 18, 16, 10, 10, 36], 2)],
   ];

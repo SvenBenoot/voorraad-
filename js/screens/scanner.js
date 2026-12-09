@@ -84,7 +84,7 @@ export function ScannerScreen() {
 
   const signal = (kind) => {
     const s = state.current.p;
-    if (s.bcSound) tones(kind === 'ok' ? OK_TONE : DUP_TONE);
+    if (s.scanSound) tones(kind === 'ok' ? OK_TONE : DUP_TONE);
     if (s.bcVibrate) { try { navigator.vibrate?.(kind === 'ok' ? 60 : [40, 60, 40]); } catch { /* niet overal */ } }
     setFlash({ kind, at: Date.now() });
   };

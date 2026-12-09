@@ -100,7 +100,6 @@ async function rackArts(rack, rows, rowH) {
     const sp = switchPortsOpt(e, info);
     if (sp) opt.ports = sp;
     if (e.type === 'shelf') opt.items = shelfItems(e, info);
-    if ((e.type === 'blank' || e.type === 'cable') && !e.label) opt.named = false;
     const art = rackArt(e, info.row, ew, eh, opt);
     const img = await artImage(art.svg);
     if (img) out.set(e.id, { art, img, info });
@@ -161,7 +160,7 @@ function drawFace(ctx, rack, face, x, y, rowH, byId, links, arts) {
   ctx.font = `700 22px ${FONT}`;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  ctx.fillText(face === 'back' ? 'Achterkant' : 'Voorkant', x, y - 14);
+  ctx.fillText(face === 'back' ? 'Rear' : 'Front', x, y - 14);
   ctx.fillStyle = C.sub;
   ctx.font = `400 17px ${FONT}`;
   ctx.textAlign = 'right';

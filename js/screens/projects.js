@@ -76,7 +76,6 @@ export function ProjectsScreen() {
   return html`<div class="screen scr-projects">
     <${BrandBar} title="Taken" many>
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
-      <${IconButton} icon="i_add" label="Lijst toevoegen" size=${28} onClick=${() => setCreating(true)} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
     <//>
     <main class="content">
