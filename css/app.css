@@ -1621,3 +1621,6 @@ button.port-link { border: 0; background: none; padding: 2px 0; font: inherit; f
 .set-line > span:first-child { flex: 1; }
 .set-line .icon { color: var(--faint); }
 .set-list > .small { margin-top: 10px; }
+
+/* Overzicht van een project: link naar wat er verwijderd is. */
+.ov-trash { display: inline-flex; align-items: center; gap: 6px; color: var(--sub); }
