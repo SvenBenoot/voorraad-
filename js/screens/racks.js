@@ -113,7 +113,10 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
   const [zoom, setZoomState] = useState(() => zoomKept ?? !window.matchMedia('(min-width: 700px)').matches);
   const setZoom = (z) => { zoomKept = z; setZoomState(z); };
   const [searching, setSearching] = useState(!!query);
-  const labels = usePrefs().rackLabels !== false;
+  const p = usePrefs();
+  const labels = p.rackLabels !== false;
+  // Beide kanten naast elkaar (enkel op een breed scherm), of één kant: dan krijgt het rack de volle breedte en grotere U's.
+  const both = wide && p.rackView !== 'one';
   const [fitH, setFitH] = useState(14);
   const frame = useRef(null);
   const bodies = useRef({});
@@ -133,10 +136,10 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
     const top = el.getBoundingClientRect().top + window.scrollY;
     const bar = document.querySelector('.scr-client .bar')?.offsetHeight ?? 60;
     const foot = document.querySelector('.scr-client .footer')?.offsetHeight ?? 80;
-    const heads = wide ? 30 : 0; // titels Voorkant / Achterkant
+    const heads = both ? 30 : 0; // titels Front / Rear
     const fits = Math.floor((window.innerHeight - top - foot - heads - 16) / H);
     const scrolled = Math.floor((window.innerHeight - bar - foot - heads - 24) / H);
-    const next = Math.max(10, Math.min(30, fits >= 12 ? fits : Math.max(fits, scrolled)));
+    const next = Math.max(10, Math.min(wide && !both ? 46 : 30, fits >= 12 ? fits : Math.max(fits, scrolled)));
     setFitH((old) => (old === next ? old : next));
   };
   useLayoutEffect(measure);
@@ -145,7 +148,7 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
     return () => window.removeEventListener('resize', measure);
   });
   // Groot: op de gsm 30 px per U (goed leesbaar, met tekening), op de pc 26 px. Passend: het hele rack in beeld.
-  const bigH = wide ? 26 : 30;
+  const bigH = both ? 26 : wide ? 36 : 30;
   const canZoom = fitH < bigH - 3;
   const rowH = zoom && canZoom ? bigH : fitH;
 
@@ -164,14 +167,14 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
     const owner = racks.find((r) => r.items.some((e) => e.id === flash));
     if (owner && owner.id !== rack?.id) { setSel(owner.id); return undefined; }
     const el = owner?.items.find((e) => e.id === flash);
-    if (el && !wide && !facesOf(el).includes(face)) { setFace(el.face); return undefined; }
+    if (el && !both && !facesOf(el).includes(face)) { setFace(el.face); return undefined; }
     const t0 = setTimeout(() => {
-      const node = document.querySelector(`.rk-face[data-face="${wide ? el?.face : face}"] [data-el="${flash}"]`) ?? document.querySelector(`[data-el="${flash}"]`);
+      const node = document.querySelector(`.rk-face[data-face="${both ? el?.face : face}"] [data-el="${flash}"]`) ?? document.querySelector(`[data-el="${flash}"]`);
       if (node) { node.scrollIntoView({ block: 'center', behavior: 'smooth' }); node.classList.add('flash'); }
     }, 60);
     const t = setTimeout(() => { document.querySelectorAll('.rk-el.flash').forEach((n) => n.classList.remove('flash')); onFlashed?.(); }, 2700);
     return () => { clearTimeout(t0); clearTimeout(t); };
-  }, [flash, rack?.id, face]);
+  }, [flash, rack?.id, face, both]);
 
   if (!rack) {
     return html`<div class="proj-empty"><${Icon} name="rack" size=${32} /><span>Nog geen racks</span>
@@ -307,7 +310,7 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
   const openEl = (el) => { if (blockClick.current) return; setUi({ dlg: 'view', rackId: rack.id, elId: el.id }); };
   const openSlot = (u, f, w) => { if (blockClick.current) return; setUi({ dlg: 'place', rackId: rack.id, preset: { top: u, face: f, w } }); };
 
-  const faces = wide ? ['front', 'back'] : [face];
+  const faces = both ? ['front', 'back'] : [face];
   const free = (f) => freeU(rack, f, occ);
   const rackHits = (r) => (ws.length ? hitsOf(r).size : 0);
 
@@ -336,10 +339,11 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
           onClick=${() => setSel(r.id)}>${r.name || 'Rack'}: ${rackHits(r)}</button>`)}
       </div>`}
       <div class="rk-bar">
-        ${!wide && html`<div class="seg rk-seg" role="group" aria-label="Kant">
-          ${FACES.map((f) => html`<button type="button" key=${f.key} class=${face === f.key ? 'on' : ''} aria-pressed=${face === f.key}
-            onClick=${() => setFace(f.key)}>${f.label}</button>`)}
-        </div>`}
+        <div class=${'seg rk-seg' + (wide ? ' three' : '')} role="group" aria-label="Kant">
+          ${FACES.map((f) => html`<button type="button" key=${f.key} class=${!both && face === f.key ? 'on' : ''} aria-pressed=${!both && face === f.key}
+            onClick=${() => { setFace(f.key); if (wide) prefs.set({ rackView: 'one' }); }}>${f.label}</button>`)}
+          ${wide && html`<button type="button" class=${both ? 'on' : ''} aria-pressed=${both} onClick=${() => prefs.set({ rackView: 'both' })}>Beide</button>`}
+        </div>
         <button type="button" class=${'rk-opt-chip' + (labels ? ' on' : '')} aria-pressed=${labels} title="Namen op de toestellen tonen of verbergen"
           onClick=${() => prefs.set({ rackLabels: !labels })}><${Icon} name=${labels ? 'visibility' : 'visibility_off'} size=${16} /><span>Labels</span></button>
         ${canZoom && html`<button type="button" class=${'rk-opt-chip' + (zoom ? ' on' : '')} aria-pressed=${zoom} title="Grotere U's"
@@ -352,9 +356,9 @@ export function RacksTab({ client, rows, sel, setSel, setUi, query, setQuery, fl
         <span class="banner-icon"><${Icon} name="i_warning" size=${20} /></span>
         <span class="banner-body"><b>Elementen overlappen</b><span>Tik op een rood element om het te verplaatsen.</span></span>
       </div>`}
-      <div class=${'rk-faces' + (wide ? ' two' : '')} ref=${frame}>
+      <div class=${'rk-faces' + (both ? ' two' : wide ? ' one' : '')} ref=${frame}>
         ${faces.map((f) => html`<${RackFace} key=${f} rack=${rack} face=${f} rowH=${rowH} byId=${byId} links=${links} occ=${occ} bad=${bad}
-          hits=${hits} title=${wide} labels=${labels} free=${free(f)} gap=${largestGap(rack, f, occ)} dragView=${dragView && dragView.face === f ? dragView : null}
+          hits=${hits} title=${both} labels=${labels} free=${free(f)} gap=${largestGap(rack, f, occ)} dragView=${dragView && dragView.face === f ? dragView : null}
           dragging=${dragView?.id} bodyRef=${(n) => { bodies.current[f] = n; }} onEl=${openEl} onElDown=${onElDown} onElKey=${onElKey} onSlot=${openSlot}
           onSub=${(r) => { if (!blockClick.current) onDevice?.(r); }} />`)}
       </div>
@@ -474,7 +478,7 @@ function ArtBody({ e, info, px, art, onSub }) {
       ${p ? html`<span class="rk-pline">${p.prefix ? html`<b class="rk-pre mono">${p.prefix}</b>` : null}${(p.name || !p.prefix) && html`<span class="rk-t ellipsis">${p.name || panelName(p)}</span>`}</span>`
         : html`<span class="rk-t ellipsis">${e.type === 'shelf' ? e.label || 'Shelf' : info.title}</span>`}
       ${roomy && !p && e.type !== 'shelf' && info.sub && html`<span class="rk-s ellipsis">${info.sub}</span>`}
-      ${roomy && p && html`<span class="rk-s ellipsis">${info.used}/${p.size} in gebruik</span>`}
+      ${roomy && p && html`<span class="rk-s">${info.used}/${p.size}${p.name ? ' in gebruik' : ''}</span>`}
     </span>`}
     ${art.boxes.map((b) => {
       const r = info.on.find((x) => x.id === b.id);
@@ -947,7 +951,7 @@ function PlaceDialog({ client, rackId, elId, preset = {}, onDismiss }) {
     const ref = preset.ref ?? '';
     const h = type === 'panel' ? panelH(byId.get(ref)) : TYPES[type].h;
     // Kant: die van de tik, anders (gsm) de kant die je bekijkt.
-    const face = preset.face ?? (window.matchMedia('(min-width: 700px)').matches ? 'front' : faceKept.get(client.id) ?? 'front');
+    const face = preset.face ?? (window.matchMedia('(min-width: 700px)').matches && prefs.value.rackView !== 'one' ? 'front' : faceKept.get(client.id) ?? 'front');
     const base = { type, ref, refs: [], spots: {}, label: '', h, w: TYPES[type].half ? preset.w ?? 'full' : 'full', face, depth: TYPES[type].depth };
     if (type === 'device' && ref && LOOK_H[lookOf(base, byId.get(ref))]) base.h = Math.min(rack?.height ?? 1, LOOK_H[lookOf(base, byId.get(ref))]);
     const from = (preset.top ?? rack?.height ?? 1) - h + 1;
