@@ -1700,7 +1700,7 @@ function InfoRow({ label, children }) {
   return html`<div class="info-row"><span class="info-label">${label}</span><span class="info-value">${children}</span></div>`;
 }
 
-function Overview({ c, rows, onTab, onEdit }) {
+function Overview({ c, rows, deleted, onTab, onEdit, onDeleted }) {
   const n = (k) => rows.filter((r) => r.kind === k).length;
   const panels = rows.filter((r) => r.kind === 'panel');
   const ports = panels.reduce((s, p) => s + p.size, 0);
@@ -1757,7 +1757,26 @@ function Overview({ c, rows, onTab, onEdit }) {
       ${c.wanIp && html`<${InfoRow} label="Publiek IP"><span class="mono">${c.wanIp}</span><//>`}
     <//>`}
     ${c.note && html`<${Card} cls="info-card"><div class="section">Opmerkingen</div><div class="sub pre">${c.note}</div><//>`}
-    </div>`;
+    </div>
+    ${deleted > 0 && html`<button type="button" class="link-btn align-start ov-trash" onClick=${onDeleted}>
+      <${Icon} name="i_delete" size=${16} />Verwijderd in dit project (${deleted})</button>`}`;
+}
+
+// ---- verwijderde toestellen, patch panels, racks… van één project
+
+/** Wat in dit project verwijderd is (blijft 30 dagen), met Terugzetten per regel. */
+function RowTrashDialog({ list, onDismiss }) {
+  useEffect(() => { if (!list.length) onDismiss(); }, [list.length]);
+  const sorted = [...list].sort((a, b) => b.deletedAt - a.deletedAt);
+  return html`<${Dialog} onDismiss=${onDismiss} cls="row-dialog">
+    <div class="dialog-body">
+      <div class="card-title">Verwijderd in dit project</div>
+      <div class="small faint">Blijft 30 dagen bewaard.</div>
+      <div class="view-sec">${sorted.map((r) => html`<${ViewRow} key=${r.id} label=${join(KINDS[r.kind].label, 'nog ' + plural(daysLeft(r), 'dag', 'dagen'))}
+        value=${rowName(r)} actions=${[{ icon: 'i_restore', label: rowName(r) + ' terugzetten', onClick: async () => { await store.restoreRows([r.id]); toast('Teruggezet'); } }]} />`)}</div>
+    </div>
+    <${DialogButtons}><${Button} onClick=${onDismiss}>Sluiten<//><//>
+  <//>`;
 }
 
 // ---- één project
@@ -1791,6 +1810,7 @@ export function ClientScreen({ id }) {
   const setRackSel = (r) => { rackKept.set(id, r); setRackSelState(r); };
   const [rackUi, setRackUi] = useState(null); // venster van het tabblad Racks (zie RackDialogs)
   const [rackFlash, setRackFlash] = useState(null); // id van een element in een rack om aan te wijzen
+  const [trash, setTrash] = useState(false); // venster met wat in dit project verwijderd is
   // Het gekozen tabblad in beeld houden als de rij op een smal scherm scrolt.
   const tabsRef = useRef(null);
   useEffect(() => { tabsRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [tab]);
@@ -1807,6 +1827,7 @@ export function ClientScreen({ id }) {
   }
 
   const rows = rowsOf(data, id);
+  const goneRows = data.clientRows.filter((r) => r.clientId === id && r.deletedAt);
   const setTab = (t, filter) => {
     tabKept.set(id, t);
     if (filter) filterKept.set(id + t, filter);
@@ -1882,7 +1903,7 @@ export function ClientScreen({ id }) {
           </button>`;
         })}
       </div>
-      ${tab === 'overview' && html`<${Overview} c=${c} rows=${rows} onTab=${setTab} onEdit=${() => setEditing(true)} />`}
+      ${tab === 'overview' && html`<${Overview} c=${c} rows=${rows} deleted=${goneRows.length} onTab=${setTab} onEdit=${() => setEditing(true)} onDeleted=${() => setTrash(true)} />`}
       ${tab === 'vlan' && (c.isp || c.wanIp) && html`<div class="net-sum small">
         <${Icon} name="i_cloud_done" size=${16} /><span>${join(c.isp, c.wanIp && 'publiek IP ' + c.wanIp)}</span></div>`}
       ${(tab === 'vlan' || tab === 'device' || tab === 'freq') && html`<${RowsTab} key=${tab} client=${c} kind=${tab} rows=${rows}
@@ -1910,6 +1931,7 @@ export function ClientScreen({ id }) {
       onAgain=${open.kind === 'device' || open.kind === 'freq' ? (x) => setTimeout(() => setOpen({ kind: x.kind, copy: copyOf(x), again: true, n: Date.now() }), 0) : null}
       onCopy=${(copy) => setTimeout(() => { setViewing(null); setOpen({ kind: open.kind, copy }); }, 0)} />`}
     ${port && html`<${PortDialog} key=${port.panelId + port.index} clientId=${id} panelId=${port.panelId} index=${port.index} onDismiss=${() => setPort(null)} onDevice=${showDevice} />`}
+    ${trash && html`<${RowTrashDialog} list=${goneRows} onDismiss=${() => setTrash(false)} />`}
     ${sharing && html`<${ShareDialog} make=${async () => clientXlsx(c)} icon="i_table" title="Excel klaar"
       text="Alle tabbladen van dit project in één bestand." button="Delen…" onDismiss=${() => setSharing(false)}
       onShared=${(res) => { if (res === 'downloaded') toast('Excel gedownload'); }} />`}

@@ -1183,8 +1183,13 @@ function ElementView({ client, rackId, elId, onDismiss, onEdit, onDevice, onPort
 
   let body = null;
   if (info.missing) {
+    // Nog in de prullenmand van het project (30 dagen): hier meteen terug te zetten. Anders is het definitief weg.
+    const gone = data.clientRows.find((x) => x.id === el.ref && x.clientId === client.id && x.deletedAt);
+    const what = el.type === 'panel' ? 'Dit patch panel' : 'Dit toestel';
     body = html`<div class="banner tone-orange"><span class="banner-icon"><${Icon} name="i_warning" size=${20} /></span>
-      <span class="banner-body"><b>${el.type === 'panel' ? 'Dit patch panel is verwijderd' : 'Dit toestel is verwijderd'}</b><span>Zet het terug via de prullenmand, of haal het uit het rack.</span></span></div>`;
+      <span class="banner-body"><b>${gone ? `${rowName(gone)} is verwijderd` : `${what} bestaat niet meer`}</b>
+        <span>${gone ? 'Zet het terug, of haal het uit het rack.' : 'Haal het uit het rack, of kies een ander met Wijzigen.'}</span></span></div>
+      ${gone && html`<${Button} kind="primary" icon="i_restore" onClick=${async () => { await store.restoreRows([gone.id]); toast('Teruggezet'); }}>Terugzetten<//>`}`;
   } else if (el.type === 'device') {
     const vlan = vlanOf(rows, r.ip);
     const sw = switchOf(rows, r);
