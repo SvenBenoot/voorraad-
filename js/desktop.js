@@ -76,7 +76,7 @@ function ClientNav({ section, id }) {
     ${icon}<span class="ellipsis">${label}</span>${extra}
   </a>`;
   return html`
-    ${item('/projecten', html`<${Icon} name="apartment" size=${22} />`, 'Projecten', section === 'projecten')}
+    ${item('/projecten', html`<${Icon} name="apartment" size=${22} />`, 'Alle projecten', section === 'projecten')}
     <button type="button" class="side-item side-btn" onClick=${() => setCreating(true)}>
       <${Icon} name="i_add" size=${22} /><span>Nieuw project</span>
     </button>

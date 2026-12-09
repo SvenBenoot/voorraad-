@@ -144,8 +144,8 @@ export function SettingsScreen() {
         <div class="set-label">Openen met</div>
         <div class="chip-row tight wrap">${starts.map(([k, l]) => html`<${FilterChip} selected=${p.startAt === k} onClick=${() => prefs.set({ startAt: k })}>${l}<//>`)}</div>
         <div class="setting-row">
-          <div><div class="card-title">Piep bij scannen</div><div class="small faint">Toon bij een gelezen code.</div></div>
-          <${Switch} checked=${p.scanSound} label="Piep bij scannen" onChange=${(v) => prefs.set({ scanSound: v })} />
+          <div><div class="card-title">Geluid bij scannen</div><div class="small faint">Toon bij een gelezen code, overal in de app.</div></div>
+          <${Switch} checked=${p.scanSound} label="Geluid bij scannen" onChange=${(v) => prefs.set({ scanSound: v, bcSound: v })} />
         </div>
       <//></section>
 
@@ -171,10 +171,6 @@ export function SettingsScreen() {
         <div class="setting-row">
           <div><div class="card-title">Geschiedenis bijhouden</div><div class="small faint">Scans bewaren om later te kopiëren.</div></div>
           <${Switch} checked=${p.bcHistory} label="Geschiedenis bijhouden" onChange=${(v) => prefs.set({ bcHistory: v })} />
-        </div>
-        <div class="setting-row">
-          <div><div class="card-title">Geluid</div></div>
-          <${Switch} checked=${p.bcSound} label="Geluid" onChange=${(v) => prefs.set({ bcSound: v })} />
         </div>
         ${'vibrate' in navigator && html`<div class="setting-row">
           <div><div class="card-title">Trillen</div></div>

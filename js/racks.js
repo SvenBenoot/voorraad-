@@ -16,17 +16,17 @@ export const DEFAULT_U = 42;
  */
 export const TYPES = {
   device: { label: 'Toestel', icon: 'devices', h: 1, depth: true, half: true },
-  panel: { label: 'Patchlat', icon: 'settings_ethernet', h: 1, depth: false, half: false },
-  shelf: { label: 'Shelf', icon: 'rk_shelf', h: 1, depth: true, half: false, hint: 'bv. Vaste shelf' },
-  blank: { label: 'Blindplaat', icon: 'rk_blank', h: 1, depth: false, half: true, hint: 'bv. Geventileerd' },
-  cable: { label: 'Kabelgoot', icon: 'rk_cable', h: 1, depth: false, half: false, hint: 'bv. Borstelpaneel' },
-  power: { label: 'Stekkerdoos', icon: 'powerstrip', h: 1, depth: false, half: true, hint: 'bv. PDU 8× schuko' },
-  other: { label: 'Ander', icon: 'extension', h: 1, depth: false, half: true, hint: 'bv. UPS, ventilator' },
+  panel: { label: 'Patch panel', icon: 'settings_ethernet', h: 1, depth: false, half: false },
+  shelf: { label: 'Shelf', icon: 'rk_shelf', h: 1, depth: true, half: false, hint: 'bv. Shelf AV' },
+  blank: { label: 'Blank panel', icon: 'rk_blank', h: 1, depth: false, half: true, hint: 'bv. Vented' },
+  cable: { label: 'Cable management', icon: 'rk_cable', h: 1, depth: false, half: false, hint: 'bv. Brush panel' },
+  power: { label: 'PDU', icon: 'powerstrip', h: 1, depth: false, half: true, hint: 'bv. PDU 8× schuko' },
+  other: { label: 'Other', icon: 'extension', h: 1, depth: false, half: true, hint: 'bv. UPS, fan unit' },
 };
 export const TYPE_KEYS = Object.keys(TYPES);
-export const WIDTHS = [{ key: 'full', label: 'Vol' }, { key: 'left', label: 'Links' }, { key: 'right', label: 'Rechts' }];
-export const FACES = [{ key: 'front', label: 'Voorkant' }, { key: 'back', label: 'Achterkant' }];
-export const faceLabel = (f) => (f === 'back' ? 'achterkant' : 'voorkant');
+export const WIDTHS = [{ key: 'full', label: 'Full' }, { key: 'left', label: 'Half links' }, { key: 'right', label: 'Half rechts' }];
+export const FACES = [{ key: 'front', label: 'Front' }, { key: 'back', label: 'Rear' }];
+export const faceLabel = (f) => (f === 'back' ? 'rear' : 'front');
 export const otherFace = (f) => (f === 'back' ? 'front' : 'back');
 
 const str = (v) => (v == null ? '' : String(v));

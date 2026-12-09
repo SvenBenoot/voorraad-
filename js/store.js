@@ -1050,6 +1050,8 @@ function freshCode(d) {
 const SETTINGS_KEY = 'voorraad-instellingen';
 const settingDefaults = { cloudUser: '', syncAt: 0, itemsAt: 0, itemsFullAt: 0, projectsAt: 0, projectsFullAt: 0, notesAt: 0, notesFullAt: 0, devicesAt: 0, devicesFullAt: 0, sketchesAt: 0, sketchesFullAt: 0, clientsAt: 0, clientsFullAt: 0, clientRowsAt: 0, clientRowsFullAt: 0, scansAt: 0, scansFullAt: 0, routesV: 0, penSeen: false, sketchTool: null, photosCleared: false, cloudDirty: false, theme: 'SYSTEM', sort: 'NAME', swipeLearned: false, lastBackup: 0, scanSound: true, startAt: '/start', projectSort: 'RECENT', unit: 'mm', deviceSeed: 0,
   // Scanner (1.39): automatisch nemen, geluid, trillen, reeks onder (LINE) of naast elkaar (TAB), welke soorten codes.
+  // Racks (1.43): namen op de tekeningen tonen.
+  rackLabels: true,
   bcAuto: false, bcHistory: true, bcSound: true, bcVibrate: true, bcJoin: 'LINE', bcLinear: true, bcQr: true, bcMatrix: true };
 
 function readSettings() {

@@ -44,17 +44,17 @@ function useTable() {
 
 // Icoon van een toestel volgens zijn systeem.
 const SYSTEM_ICON = {
-  Aansturing: 'remote', 'Audio distributie': 'speaker', 'Media over IP': 'settings_ethernet', Monitors: 'tv',
-  'Digital signage': 'monitor', Videoconferentie: 'video', Presentatie: 'present_to_all', Netwerk: 'network',
-  'Multiroom audio': 'speakers', Versterkers: 'amp', "Tv's": 'tv', Cinema: 'theaters', Switch: 'rk_switch',
+  Control: 'remote', Audio: 'speaker', 'AV over IP': 'settings_ethernet', Displays: 'tv',
+  'Digital signage': 'monitor', 'Video conferencing': 'video', Presentation: 'present_to_all', Network: 'network',
+  'Multiroom audio': 'speakers', Amplifiers: 'amp', TVs: 'tv', 'Home cinema': 'theaters', Switch: 'rk_switch',
 };
-export const deviceIcon = (r) => ((!r.system || r.system === 'Netwerk') && isSwitch(r) ? 'rk_switch' : SYSTEM_ICON[r.system] ?? 'device');
+export const deviceIcon = (r) => ((!r.system || r.system === 'Network') && isSwitch(r) ? 'rk_switch' : SYSTEM_ICON[r.system] ?? 'device');
 /**
  * Is dit toestel een switch (dan kies je het aantal poorten en kun je er toestellen op aansluiten)? Systeem Switch,
  * of al een aantal poorten, of (zonder ander systeem dan Netwerk) een merk/model dat op een switch wijst.
  */
 export const isSwitch = (r) => r.system === 'Switch' || !!+r.swPorts
-  || ((!r.system || r.system === 'Netwerk') && autoLook({ type: 'device' }, { ...r, system: '' }) === 'switch');
+  || ((!r.system || r.system === 'Network') && autoLook({ type: 'device' }, { ...r, system: '' }) === 'switch');
 /** Aantal poorten van een switch: zelf ingevuld of uit het model; 0 = niet gekend. */
 export const switchCount = (r) => Math.min(MAX_SWITCH_PORTS, +r.swPorts || guessPorts(r) || 0);
 
@@ -156,7 +156,6 @@ export function ClientsScreen() {
   return html`<div class="screen scr-clients">
     <${BrandBar} title="Projecten" many>
       <${SyncButton} onClick=${() => setSyncInfo(true)} />
-      <${IconButton} icon="i_add" label="Project toevoegen" size=${28} onClick=${() => setCreating(true)} />
       <${IconButton} icon="i_settings" label="Instellingen" onClick=${() => go('/instellingen')} />
     <//>
     <main class="content">
@@ -206,7 +205,7 @@ export function ClientTrashScreen() {
   const stats = clientStats(data);
   const list = data.clients.filter((c) => c.deletedAt).sort((a, b) => b.deletedAt - a.deletedAt);
   const count = (s) => join(s.device && plural(s.device, 'toestel', 'toestellen'), s.vlan && s.vlan + " VLAN's",
-    s.panel && plural(s.panel, 'patchlat', 'patchlatten'), s.rack && plural(s.rack, 'rack', 'racks'), s.freq && plural(s.freq, 'frequentie', 'frequenties'));
+    s.panel && plural(s.panel, 'patch panel', 'patch panels'), s.rack && plural(s.rack, 'rack', 'racks'), s.freq && plural(s.freq, 'frequentie', 'frequenties'));
   return html`<div class="screen scr-trash">
     <${TopBar} title="Verwijderde projecten" onBack=${() => back('/instellingen')}>
       ${list.length > 0 && html`<${IconButton} icon="i_delete" label="Alles wissen" onClick=${() => setAsk('all')} />`}
@@ -226,7 +225,7 @@ export function ClientTrashScreen() {
     </main>
     ${ask && html`<${ConfirmDialog} kind="danger" icon="i_delete"
       title=${ask === 'all' ? 'Alle verwijderde projecten wissen?' : (ask.name || 'Project') + ' definitief wissen?'}
-      text="Met alle toestellen, VLAN's, patchlatten en frequenties. Dit kan niet ongedaan gemaakt worden." confirmLabel="Wissen"
+      text="Met alle toestellen, VLAN's, patch panels en frequenties. Dit kan niet ongedaan gemaakt worden." confirmLabel="Wissen"
       onConfirm=${() => { const a = ask; setAsk(null); store.deleteClientsForever(a === 'all' ? undefined : [a.id]); }}
       onDismiss=${() => setAsk(null)} />`}
   </div>`;
@@ -494,11 +493,11 @@ function patchState(value, panels) {
   if (!t) return null;
   const p = parsePatch(t);
   if (!p) {
-    if (/^\d+$/.test(t)) return { need: 'lat', n: +t, msg: panels.length ? 'Kies de patchlat.' : 'Maak eerst een patchlat.' };
+    if (/^\d+$/.test(t)) return { need: 'lat', n: +t, msg: panels.length ? 'Kies het patch panel.' : 'Maak eerst een patch panel.' };
     return { need: 'number', msg: `Vul het poortnummer aan (bv. ${tidyPrefix(t) || 'A'}12).` };
   }
   const lat = panels.find((x) => x.prefix === p.prefix);
-  if (!lat) return { need: 'create', prefix: p.prefix, n: p.n, msg: `Patchlat ${p.prefix} bestaat nog niet.` };
+  if (!lat) return { need: 'create', prefix: p.prefix, n: p.n, msg: `Patch panel ${p.prefix} bestaat nog niet.` };
   if (p.n > lat.size) return { need: 'size', msg: `${panelName(lat)} heeft ${lat.size} poorten (${p.prefix}1 tot ${p.prefix}${lat.size}).` };
   return { ok: true, lat, label: p.prefix + p.n };
 }
@@ -561,7 +560,7 @@ export function RowDialog({ clientId, kind, row, copy, again, preset, onDismiss,
   if (patch && !patch.ok) errors.patch = patch.msg;
   else if (patch?.ok && !errors.patch) {
     const lat = patch.lat;
-    helps.patch = join('Patchlat ' + lat.prefix, lat.name, lat.location, lat.ports[parsePatch(patch.label).n - 1]?.desc);
+    helps.patch = join('Patch panel ' + lat.prefix, lat.name, lat.location, lat.ports[parsePatch(patch.label).n - 1]?.desc);
   }
   // Patchpunten die al door een ander toestel gebruikt worden (voor de keuze van de patchlat bij enkel een nummer).
   const taken = patch?.need === 'lat' ? patchMap(rows.filter((r) => r.id !== row?.id)) : null;
@@ -700,12 +699,12 @@ export function RowDialog({ clientId, kind, row, copy, again, preset, onDismiss,
           const off = patch.n > x.size || !!used;
           return html`<button type="button" key=${x.id} class=${'lat-chip' + (off ? ' off' : '')} disabled=${off}
             onClick=${(e) => { e.preventDefault(); set('patch')(x.prefix + patch.n); }}>
-            <b class="mono">${x.prefix}${patch.n}</b><span>${used ? 'in gebruik' : patch.n > x.size ? 'bestaat niet' : x.name || x.location || 'Patchlat ' + x.prefix}</span></button>`;
+            <b class="mono">${x.prefix}${patch.n}</b><span>${used ? 'in gebruik' : patch.n > x.size ? 'bestaat niet' : x.name || x.location || 'Patch panel ' + x.prefix}</span></button>`;
         })}
       </span>`}
       ${isPatch && (patch?.need === 'create' || (patch?.need === 'lat' && !panels.length)) && html`<${Button} icon="i_add" cls="align-start small-btn"
         onClick=${(e) => { e.preventDefault(); setNewLat({ prefix: patch.prefix ?? nextPrefix(panels), n: patch.n }); }}>
-        ${patch.prefix ? `Patchlat ${patch.prefix} aanmaken` : 'Nieuwe patchlat'}<//>`}
+        ${patch.prefix ? `Patch panel ${patch.prefix} aanmaken` : 'Nieuw patch panel'}<//>`}
     <//>`;
   };
   const systems = [...new Set([...systemsFor(client?.market), ...(v.system ? [v.system] : [])])];
@@ -826,7 +825,7 @@ export function RowDialog({ clientId, kind, row, copy, again, preset, onDismiss,
         if (!x) return;
         if (newLat.n && newLat.n <= x.size) set('patch')(x.prefix + newLat.n);
         else setPicking(x.id);
-        toast('Patchlat bewaard');
+        toast('Patch panel bewaard');
       }} />`}
   <//>`;
 }
@@ -892,8 +891,8 @@ function PatchPicker({ panels, rows, value, self, start, onPick, onNew, onDismis
   return html`<${Dialog} onDismiss=${onDismiss} cls="patch-dialog">
     <div class="dialog-body">
       <div class="card-title">Patchpunt kiezen</div>
-      ${!p ? html`<div class="sub">Nog geen patchlatten.</div>` : html`
-        ${panels.length > 1 ? html`<div class="lat-pick" role="radiogroup" aria-label="Patchlat">${panels.map((x) => html`<button type="button" key=${x.id}
+      ${!p ? html`<div class="sub">Nog geen patch panels.</div>` : html`
+        ${panels.length > 1 ? html`<div class="lat-pick" role="radiogroup" aria-label="Patch panel">${panels.map((x) => html`<button type="button" key=${x.id}
           role="radio" aria-checked=${x.id === p.id} class=${'lat-btn' + (x.id === p.id ? ' on' : '')} onClick=${() => setSel(x.id)}>
           <span class="lat-badge mono">${x.prefix}</span>
           <span class="lat-text"><b class="ellipsis">${panelName(x)}</b><span class="small faint ellipsis">${join(x.location, free(x) + ' vrij')}</span></span>
@@ -911,7 +910,7 @@ function PatchPicker({ panels, rows, value, self, start, onPick, onNew, onDismis
         <div class="small faint">Doorstreept = al in gebruik.</div>`}
     </div>
     <${DialogButtons}>
-      <${Button} icon="i_add" onClick=${onNew}>Nieuwe patchlat<//>
+      <${Button} icon="i_add" onClick=${onNew}>Nieuw patch panel<//>
       <${Button} onClick=${onDismiss}>Annuleren<//>
     <//>
   <//>`;
@@ -1001,7 +1000,7 @@ function PortDialog({ clientId, panelId, index, onDismiss, onDevice }) {
           ${devices.map((d) => html`<option key=${d.id} value=${d.id}>${rowName(d)}${d.patch && d.id !== link ? ` (nu ${d.patch})` : ''}</option>`)}
         </select>
         ${linked && linked.patch && patchKey(linked.patch) !== label && html`<span class="field-help tone-text-orange">Verhuist van ${linked.patch} naar ${label}.</span>`}
-      </label>` : html`<div class="small tone-text-orange">Geef deze patchlat een prefix om toestellen te koppelen.</div>`}
+      </label>` : html`<div class="small tone-text-orange">Geef dit patch panel een prefix om toestellen te koppelen.</div>`}
       ${edit && (!link || dev) && html`<${Field} f=${{ key: 'pdev', label: link ? 'Ander toestel' : 'Toestel (niet in de inventaris)', wide: true }} value=${dev}
         onInput=${setDev} options=${devOpts} />`}
       ${edit && (desc || dev || link) && html`<${Button} kind="ghost" icon="i_close" cls="align-start" onClick=${() => { setDesc(''); setDev(''); setLink(''); }}>Leegmaken<//>`}
@@ -1292,7 +1291,7 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort, onDevice }) {
   const toggle = (id) => { if (panelsOpen.has(id)) panelsOpen.delete(id); else panelsOpen.add(id); setTick((n) => n + 1); };
   const panels = rows.filter((r) => r.kind === 'panel').sort((a, b) => collator.compare(a.prefix || '~', b.prefix || '~') || SORTS.panel[0].cmp(a, b));
   if (panels.length === 0) {
-    return html`<div class="proj-empty"><${Icon} name="settings_ethernet" size=${32} /><span>Nog geen patchlatten</span></div>`;
+    return html`<div class="proj-empty"><${Icon} name="settings_ethernet" size=${32} /><span>Nog geen patch panels</span></div>`;
   }
   // Toestellen per patchpunt: een toestel met patchpunt A12 staat bij poort 12 van patchlat A.
   const links = patchMap(rows);
@@ -1300,7 +1299,7 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort, onDevice }) {
   const inRack = placements(racksOf(rows));
   const ws = words(query);
   const shown = panels.map((p) => {
-    const nameHit = ws.length && hit(ws, join(p.name, p.location, p.prefix && 'Patchlat ' + p.prefix));
+    const nameHit = ws.length && hit(ws, join(p.name, p.location, p.prefix && 'Patch panel ' + p.prefix));
     let idx = p.ports.map((_, i) => i);
     const devAt = (i) => (p.prefix ? links.get(portLabel(p, i)) : null);
     if (ws.length && !nameHit) idx = idx.filter((i) => hit(ws, `${portLabel(p, i)} ${p.ports[i].desc} ${p.ports[i].device} ${devAt(i) ? rowText(devAt(i)) : ''}`));
@@ -1309,7 +1308,7 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort, onDevice }) {
   }).filter((x) => x.show);
 
   return html`
-    <${SearchField} value=${query} onInput=${setQuery} hint="Zoeken in de patchlijst" />
+    <${SearchField} value=${query} onInput=${setQuery} hint="Zoeken in patch panels" />
     <div class="chip-row">
       <${FilterChip} selected=${!only} onClick=${() => setOnly(false)}>Alle poorten<//>
       <${FilterChip} selected=${only} onClick=${() => setOnly(true)}>In gebruik<//>
@@ -1325,11 +1324,11 @@ function PanelsTab({ rows, query, setQuery, onEdit, onPort, onDevice }) {
             <span class=${'lat-badge mono' + (p.prefix ? '' : ' none')}>${p.prefix || '?'}</span>
             <span class="row-titles">
               <span class="card-title">${panelName(p)}</span>
-              <span class="sub">${join(p.location, pl && join(pl.rack.name || 'Rack', rangeLabel(pl.rack, pl.el)), `${used}/${p.size} in gebruik`)}</span>
+              <span class="sub">${join(pl && uniqKey(p.location) === uniqKey(pl.rack.name) ? '' : p.location, pl && (pl.rack.name || 'Rack') + ' ' + rangeLabel(pl.rack, pl.el), `${used}/${p.size} in gebruik`)}</span>
             </span>
             <${Icon} name="i_back" size=${20} cls="panel-chev" />
           </button>
-          <${IconButton} icon="i_edit" label="Patchlat wijzigen" onClick=${() => onEdit(p)} />
+          <${IconButton} icon="i_edit" label="Patch panel wijzigen" onClick=${() => onEdit(p)} />
         </div>
         ${!closed && !p.prefix && html`<button type="button" class="panel-warn small tone-text-orange" onClick=${() => onEdit(p)}>
           <${Icon} name="i_warning" size=${16} /><span>Geef een prefix (bv. A) om toestellen te koppelen.</span></button>`}
@@ -1618,6 +1617,7 @@ function RowView({ clientId, id, onEdit, onDismiss, onRack, onOpen }) {
     if (f.link) return null; // switch en poort: zie hieronder
     const v = String(r[f.key] ?? '').trim();
     if (!v) return null;
+    if (r.kind === 'device' && f.key === 'zone') return null; // staat al als titel bovenaan
     const actions = [];
     let note = null;
     let tone = '';
@@ -1634,7 +1634,7 @@ function RowView({ clientId, id, onEdit, onDismiss, onRack, onOpen }) {
     if (f.key === 'patch' && !note) {
       const p = parsePatch(v);
       const lat = p && rows.find((x) => x.kind === 'panel' && x.prefix === p.prefix);
-      if (lat) note = join('Patchlat ' + lat.prefix, lat.name, lat.location, lat.ports[p.n - 1]?.desc);
+      if (lat) note = join('Patch panel ' + lat.prefix, lat.name, lat.location, lat.ports[p.n - 1]?.desc);
     }
     return html`<${ViewRow} key=${f.key} label=${f.label} value=${v} mono=${f.mono} tone=${tone} note=${note} actions=${actions} />`;
   };
@@ -1645,7 +1645,6 @@ function RowView({ clientId, id, onEdit, onDismiss, onRack, onOpen }) {
   const onMe = r.kind === 'device' ? switchLinks(rows).get(r.id) : null;
   const sections = K.groups.map((g) => {
     const items = g.fields.map(fieldRow).filter(Boolean);
-    if (r.kind === 'device' && g.title === 'Toestel' && r.system) items.push(html`<${ViewRow} key="system" label="Systeem" value=${r.system} />`);
     if (r.kind === 'device' && g.title === 'Hardware' && isSwitch(r) && switchCount(r)) items.push(html`<${ViewRow} key="swports" label="Poorten" value=${switchCount(r) + ' poorten'} />`);
     if (r.kind === 'device' && g.title === 'Aansluiting' && (sw || r.switch.trim())) {
       items.push(html`<${ViewRow} key="switch" label="Switch" value=${join(sw ? switchName(sw) : r.switch, r.port && 'poort ' + r.port)}
@@ -1712,7 +1711,9 @@ function Overview({ c, rows, onTab, onEdit }) {
     ['device', 'devices', n('device'), n('device') === 1 ? 'Toestel' : 'Toestellen'],
     ['vlan', 'network', n('vlan'), n('vlan') === 1 ? 'VLAN' : "VLAN's"],
     ['panel', 'settings_ethernet', ports ? `${used}/${ports}` : 0, 'Patchpunten'],
+    ['rack', 'rack', n('rack'), n('rack') === 1 ? 'Rack' : 'Racks'],
     ['freq', 'wifi_tethering', n('freq'), n('freq') === 1 ? 'Frequentie' : 'Frequenties'],
+    ['login', 'key', n('login'), n('login') === 1 ? 'Login' : 'Logins'],
   ];
   const tel = c.phone.replace(/[^+\d]/g, '');
   const address = join(c.street, c.city).replace(' · ', ', ');
@@ -1763,9 +1764,9 @@ function Overview({ c, rows, onTab, onEdit }) {
 
 const TABS = [
   { key: 'overview', label: 'Overzicht', icon: 'i_info' },
-  { key: 'vlan', label: 'Netwerk', icon: 'network' },
   { key: 'device', label: 'Toestellen', icon: 'devices' },
-  { key: 'panel', label: 'Patchlijst', icon: 'settings_ethernet' },
+  { key: 'vlan', label: 'Netwerk', icon: 'network' },
+  { key: 'panel', label: 'Patch panels', icon: 'settings_ethernet' },
   { key: 'rack', label: 'Racks', icon: 'rack' },
   { key: 'freq', label: 'Frequenties', icon: 'wifi_tethering' },
   { key: 'login', label: 'Logins', icon: 'key' },
@@ -1790,6 +1791,9 @@ export function ClientScreen({ id }) {
   const setRackSel = (r) => { rackKept.set(id, r); setRackSelState(r); };
   const [rackUi, setRackUi] = useState(null); // venster van het tabblad Racks (zie RackDialogs)
   const [rackFlash, setRackFlash] = useState(null); // id van een element in een rack om aan te wijzen
+  // Het gekozen tabblad in beeld houden als de rij op een smal scherm scrolt.
+  const tabsRef = useRef(null);
+  useEffect(() => { tabsRef.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [tab]);
 
   const c = data.clients.find((x) => x.id === id && !x.deletedAt);
   if (!c) {
@@ -1858,7 +1862,7 @@ export function ClientScreen({ id }) {
     else if (tab === 'login' && !vault.unlocked()) toast('Ontgrendel eerst de logins');
     else setOpen({ kind: tab });
   };
-  const addLabel = { overview: 'Gegevens wijzigen', vlan: 'VLAN toevoegen', device: 'Toestel toevoegen', panel: 'Patchlat toevoegen', freq: 'Frequentie toevoegen', login: 'Login toevoegen' }[tab];
+  const addLabel = { overview: 'Gegevens wijzigen', vlan: 'VLAN toevoegen', device: 'Toestel toevoegen', panel: 'Patch panel toevoegen', freq: 'Frequentie toevoegen', login: 'Login toevoegen' }[tab];
   const racks = racksOf(rows);
   const curRack = racks.find((r) => r.id === rackSel) ?? racks[0];
 
@@ -1869,13 +1873,12 @@ export function ClientScreen({ id }) {
     <//>
     <main class="content cl-m">
       ${(c.city || c.done) && html`<div class="cl-sub sub">${join(c.city, c.done && 'Opgeleverd')}</div>`}
-      <div class="ctabs" role="tablist">
+      <div class="ctabs" role="tablist" ref=${tabsRef}>
         ${TABS.map((t) => {
           const n = t.key === 'overview' ? 0 : count(t.key);
           return html`<button type="button" key=${t.key} role="tab" aria-selected=${tab === t.key} class=${tab === t.key ? 'on' : ''}
-            aria-label=${t.label} title=${t.label} onClick=${() => setTab(t.key)}>
-            <span class="ctab-icon"><${Icon} name=${t.icon} size=${20} />${n > 0 && html`<b class="ctab-n">${n}</b>`}</span>
-            <span class="ctab-l">${t.label}</span>
+            onClick=${() => setTab(t.key)}>
+            <span class="ctab-l">${t.label}</span>${n > 0 && html`<span class="ctab-n">${n}</span>`}
           </button>`;
         })}
       </div>

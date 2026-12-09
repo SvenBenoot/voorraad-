@@ -15,9 +15,16 @@ export const MARKETS = [{ key: 'B2B', label: 'Zakelijk' }, { key: 'B2C', label: 
 
 /** Systemen (categorieën) van een toestel, per soort klant. */
 export const SYSTEMS = {
-  B2B: ['Aansturing', 'Audio distributie', 'Media over IP', 'Monitors', 'Digital signage', 'Videoconferentie', 'Presentatie', 'Netwerk', 'Switch'],
-  B2C: ['Aansturing', 'Multiroom audio', 'Versterkers', 'Media over IP', "Tv's", 'Netwerk', 'Switch', 'Cinema'],
+  B2B: ['Control', 'Audio', 'AV over IP', 'Displays', 'Digital signage', 'Video conferencing', 'Presentation', 'Network', 'Switch'],
+  B2C: ['Control', 'Multiroom audio', 'Amplifiers', 'AV over IP', 'TVs', 'Network', 'Switch', 'Home cinema'],
 };
+// Tot 1.42 stonden de systemen in het Nederlands; bestaande toestellen krijgen de Engelse naam (zelfde betekenis).
+const SYSTEM_OLD = {
+  Aansturing: 'Control', 'Audio distributie': 'Audio', 'Media over IP': 'AV over IP', Monitors: 'Displays', Videoconferentie: 'Video conferencing',
+  Presentatie: 'Presentation', Netwerk: 'Network', Versterkers: 'Amplifiers', "Tv's": 'TVs', Cinema: 'Home cinema',
+};
+/** Naam van een systeem zoals nu gebruikt (oude Nederlandse namen worden de Engelse). */
+export const systemName = (v) => { const t = v == null ? '' : String(v); return SYSTEM_OLD[t] ?? t; };
 export const systemsFor = (market) => (SYSTEMS[market] ?? [...new Set([...SYSTEMS.B2B, ...SYSTEMS.B2C])]);
 
 /** Opvolging van een toestel (kolom "issue?" in het sjabloon), met "Open" voor een issue dat nog niet opgelost is. */
@@ -45,7 +52,7 @@ export const KINDS = {
     // formulier een eigen blok: je kiest een switch uit de toestellen (switchId) en een poort; de tekst volgt vanzelf.
     groups: [
       { title: 'Toestel', fields: [
-        { key: 'zone', label: 'Naam / zone', hint: 'bv. Scherm links', wide: true, suggest: true },
+        { key: 'zone', label: 'Naam', hint: 'bv. Scherm links', wide: true, suggest: true },
       ] },
       { title: 'Locatie', fields: [
         { key: 'floor', label: 'Verdieping', hint: 'bv. Gelijkvloers', suggest: true },
@@ -103,8 +110,8 @@ export const KINDS = {
     extra: [],
   },
   panel: {
-    label: 'Patchlat', many: 'Patchlijst', one: 'patchlat', some: 'patchlatten', icon: 'settings_ethernet',
-    groups: [{ title: 'Patchlat', fields: [
+    label: 'Patch panel', many: 'Patch panels', one: 'patch panel', some: 'patch panels', icon: 'settings_ethernet',
+    groups: [{ title: 'Patch panel', fields: [
       { key: 'prefix', label: 'Prefix', hint: 'bv. A', mono: true, unique: true, fmt: 'prefix' },
       { key: 'name', label: 'Naam', hint: 'bv. Rack 1', unique: true },
       { key: 'location', label: 'Locatie', hint: 'bv. Rack serverlokaal', suggest: true, wide: true },
@@ -191,7 +198,7 @@ export function normRow(x) {
   const r = { id: String(x.id), clientId: String(x.clientId), kind };
   for (const f of fieldsOf(kind)) r[f.key] = str(x[f.key]);
   if (kind === 'device') {
-    r.system = str(x.system);
+    r.system = systemName(x.system);
     r.issue = ISSUES.some((i) => i.key === x.issue) ? x.issue : '';
     r.notOurs = !!x.notOurs;
     // Aantal poorten van een switch (sinds 1.37); 0 = niet ingevuld.
@@ -210,7 +217,7 @@ export function normRow(x) {
   if (kind === 'panel') {
     // Prefix: de letter(s) voor elk poortnummer (A → A1, A2…). Patchlatten van vóór 1.29 hadden er geen: dan uit de naam
     // als die enkel een letter is ("A" of "Patchlat A").
-    r.prefix = tidyPrefix(x.prefix) || (/^(?:patch\s*lat|patchpaneel|lat)?\s*([a-z]{1,3})$/i.exec(r.name.trim())?.[1] ?? '').toUpperCase();
+    r.prefix = tidyPrefix(x.prefix) || (/^(?:patch\s*lat|patch\s*panel|patchpaneel|lat)?\s*([a-z]{1,3})$/i.exec(r.name.trim())?.[1] ?? '').toUpperCase();
     r.size = portCount(x.size);
     const ports = Array.isArray(x.ports) ? x.ports : [];
     r.ports = Array.from({ length: r.size }, (_, i) => ({ desc: str(ports[i]?.desc), device: str(ports[i]?.device) }));
@@ -378,8 +385,8 @@ export function patchKey(v) {
 }
 /** Label van poort [i] (vanaf 0) van patchlat [p]: "A12". */
 export const portLabel = (p, i) => (p.prefix || '') + (i + 1);
-/** Naam van een patchlat: "Patchlat A" of de eigen naam. */
-export const panelName = (p) => p.name || (p.prefix ? 'Patchlat ' + p.prefix : 'Patchlat');
+/** Naam van een patch panel: "Patch panel A" of de eigen naam. */
+export const panelName = (p) => p.name || (p.prefix ? 'Patch panel ' + p.prefix : 'Patch panel');
 
 /**
  * Toestellen per patchpunt, voor de patchlatten: Map "A12" → toestel. Enkel geldige patchpunten; bij een dubbel

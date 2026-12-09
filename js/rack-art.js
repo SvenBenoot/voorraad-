@@ -9,31 +9,31 @@
 export const LOOKS = [
   { key: 'switch', label: 'Switch', kind: 'device' },
   { key: 'firewall', label: 'Router / firewall', kind: 'device' },
-  { key: 'amp', label: 'Versterker', kind: 'device' },
-  { key: 'dsp', label: 'Audioprocessor', kind: 'device' },
-  { key: 'mixer', label: 'Mengtafel', kind: 'device' },
-  { key: 'wireless', label: 'Draadloze ontvanger', kind: 'device' },
-  { key: 'iface', label: 'Audio-interface', kind: 'device' },
-  { key: 'matrix', label: 'Videomatrix', kind: 'device' },
-  { key: 'avoip', label: 'Zender / ontvanger', kind: 'device' },
+  { key: 'amp', label: 'Amplifier', kind: 'device' },
+  { key: 'dsp', label: 'DSP', kind: 'device' },
+  { key: 'mixer', label: 'Mixer', kind: 'device' },
+  { key: 'wireless', label: 'Wireless receiver', kind: 'device' },
+  { key: 'iface', label: 'Audio interface', kind: 'device' },
+  { key: 'matrix', label: 'Matrix switcher', kind: 'device' },
+  { key: 'avoip', label: 'Encoder / decoder', kind: 'device' },
   { key: 'control', label: 'Controller', kind: 'device' },
-  { key: 'player', label: 'Mediaspeler', kind: 'device' },
-  { key: 'tuner', label: 'Tuner / speler', kind: 'device' },
+  { key: 'player', label: 'Media player', kind: 'device' },
+  { key: 'tuner', label: 'Tuner / player', kind: 'device' },
   { key: 'server', label: 'Server', kind: 'device' },
   { key: 'nas', label: 'NAS / recorder', kind: 'device' },
   { key: 'ups', label: 'UPS', kind: 'device' },
-  { key: 'conditioner', label: 'Stroomverdeler', kind: 'device' },
-  { key: 'kvm', label: 'Monitorlade', kind: 'device' },
-  { key: 'drawer', label: 'Lade', kind: 'device' },
-  { key: 'fan', label: 'Ventilator', kind: 'device' },
-  { key: 'generic', label: 'Algemeen', kind: 'device' },
-  { key: 'pdu_schuko', label: 'Stopcontacten', kind: 'power' },
-  { key: 'pdu_c13', label: 'C13-uitgangen', kind: 'power' },
-  { key: 'blank_solid', label: 'Dicht', kind: 'blank' },
-  { key: 'blank_vent', label: 'Geventileerd', kind: 'blank' },
-  { key: 'cable_brush', label: 'Borstel', kind: 'cable' },
-  { key: 'cable_duct', label: 'Kabelgoot', kind: 'cable' },
-  { key: 'cable_rings', label: 'Kabelbeugels', kind: 'cable' },
+  { key: 'conditioner', label: 'Power conditioner', kind: 'device' },
+  { key: 'kvm', label: 'KVM console', kind: 'device' },
+  { key: 'drawer', label: 'Drawer', kind: 'device' },
+  { key: 'fan', label: 'Fan unit', kind: 'device' },
+  { key: 'generic', label: 'Generic', kind: 'device' },
+  { key: 'pdu_schuko', label: 'Schuko outlets', kind: 'power' },
+  { key: 'pdu_c13', label: 'C13 outlets', kind: 'power' },
+  { key: 'blank_solid', label: 'Solid', kind: 'blank' },
+  { key: 'blank_vent', label: 'Vented', kind: 'blank' },
+  { key: 'cable_brush', label: 'Brush panel', kind: 'cable' },
+  { key: 'cable_duct', label: 'Cable duct', kind: 'cable' },
+  { key: 'cable_rings', label: 'D-rings', kind: 'cable' },
 ];
 const LOOK_KEYS = new Set(LOOKS.map((l) => l.key));
 export const lookLabel = (k) => LOOKS.find((l) => l.key === k)?.label ?? '';
@@ -69,8 +69,8 @@ const RULES = [
   ['switch', /switch|catalyst|\bc9[2-5]00|\bsg\d{3}|\bcbs\d{3}|\bm4[2-3]50|\bgs\d{3}|\busw|aruba|procurve|netgear|\bpoe\b|\bcisco\b|ubiquiti|unifi|\bus-\d|tp-?link|zyxel|d-?link|\bdgs-?\d|luminex|gigacore|juniper|\bex\d{4}|extreme ?networks|ruckus|\bicx\d|allied ?telesis|\bcrs\d{3}|meraki ms|edgecore/],
 ];
 // Systeem van het toestel als niets anders past (alle systemen uit SYSTEMS in clients.js).
-const BY_SYSTEM = [[/^switch/, 'switch'], [/netwerk|network/, 'firewall'], [/aansturing|bediening/, 'control'], [/media over ip/, 'avoip'],
-  [/presentati/, 'matrix'], [/signage|monitor|video|tv/, 'player'], [/versterker|multiroom|cinema/, 'amp'], [/audio/, 'dsp']];
+const BY_SYSTEM = [[/^switch/, 'switch'], [/netwerk|network/, 'firewall'], [/aansturing|bediening|control/, 'control'], [/over ip/, 'avoip'],
+  [/presentati/, 'matrix'], [/signage|monitor|display|video|tv/, 'player'], [/versterker|amplifier|multiroom|cinema/, 'amp'], [/audio/, 'dsp']];
 
 /** Tekening die de app kiest voor een element. [row] = het toestel (voor een toestel). */
 export function autoLook(el, row) {
@@ -112,11 +112,12 @@ const PAL = {
 };
 const BASE_TONE = {
   switch: 'dark', firewall: 'black', amp: 'black', dsp: 'dark', mixer: 'dark', wireless: 'dark', iface: 'dark', matrix: 'black', avoip: 'black',
-  control: 'black', player: 'black', tuner: 'silver', server: 'black', nas: 'black', ups: 'black', conditioner: 'black', kvm: 'black',
+  control: 'black', player: 'black', tuner: 'dark', server: 'black', nas: 'black', ups: 'black', conditioner: 'black', kvm: 'black',
   drawer: 'black', fan: 'black', generic: 'dark', pdu_schuko: 'black', pdu_c13: 'black', blank_solid: 'black', blank_vent: 'black',
   cable_brush: 'black', cable_duct: 'black', cable_rings: 'black', panel: 'black', shelf: 'black',
 };
-const BRAND_TONE = [[/ubiquiti|unifi|sonos/, 'white'], [/sennheiser|apple/, 'silver'], [/kramer/, 'navy'], [/cisco|meraki/, 'slate']];
+// Sinds 1.43 geen kleur per merk meer: wit naast zwart in één rack gaf een onrustig beeld en slecht leesbare namen.
+const BRAND_TONE = [];
 
 function toneOf(look, el, row) {
   if (el.type === 'device' && row) {
@@ -174,9 +175,8 @@ export function plateBox(look, w, hpx, hU, named = true) {
   if (!named) return { lx: ew + 2, lw: 0 };
   const inner = w - 2 * ew - 4;
   let f = w >= 420 ? 0.32 : w >= 300 ? 0.42 : w >= 200 ? 0.5 : 0.62;
-  if (look === 'panel') f = w >= 420 ? 0.3 : 0.5;
+  if (look === 'panel') f = w >= 420 ? 0.24 : w >= 300 ? 0.3 : 0.36;
   if (look === 'shelf') f = w >= 300 ? 0.2 : 0.3;
-  if (look.startsWith('blank') || look.startsWith('cable')) f = Math.min(f, 0.34);
   return { lx: ew + 2, lw: Math.max(0, Math.round(inner * f)) };
 }
 
@@ -243,13 +243,15 @@ export function rackArt(el, row, w, hpx, opt = {}) {
   const portsKey = opt.ports ? opt.ports.map((p) => (p ? 1 : 0)).join('') : '';
   if (look === 'switch' && !opt.portCount) opt = { ...opt, portCount: el.type === 'device' && row ? portsOf(row) : 24 };
   const itemsKey = (opt.items ?? []).map((it) => [it.id, it.x, it.w, it.row?.brand, it.row?.model, it.row?.system, it.row?.zone, it.row?.swPorts, it.look].join(',')).join(';');
-  const key = [look, tone, w, hpx, el.h, named, portsKey, opt.portCount ?? 0, itemsKey, el.id].join('|');
+  const key = [look, tone, w, hpx, el.h, named, portsKey, opt.portCount ?? 0, itemsKey, el.id, opt.plateW ?? ''].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
   const P = PAL[tone];
   const hU = el.h;
   const uh = hpx / hU;
   const plate = plateBox(look, w, hpx, hU, named && look !== 'shelf');
+  // Korte naam (bv. enkel de letter van een patch panel): smaller naamplaatje, meer plaats voor de tekening.
+  if (opt.plateW != null && plate.lw) plate.lw = Math.min(plate.lw, Math.round(opt.plateW));
   const itOf = new Map((opt.items ?? []).map((it) => [it.id, it]));
   // Zonder naam (bv. de grote tekening in het overzicht): het hele toestel tekenen, geen plaats voor de naam.
   const boxes = look === 'shelf' ? shelfBoxes(w, hpx, hU, opt.items).map((b) => {
